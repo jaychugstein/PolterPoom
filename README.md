@@ -1,7 +1,7 @@
 # PolterPoom
 
 **A ghost-hunting app for the [POOM](https://github.com/The-POOM/the_poom) handheld.**
-Set the POOM down, leave the room, and it watches alone with every sense it has. When the senses
+Set the POOM down, walk away, and it watches alone with every sense it has. When the senses
 agree that something is there, it sounds the alarm. Every hunt is saved to the SD card as a
 report, a spreadsheet and a colour graph you can open on any phone or computer.
 
@@ -15,15 +15,15 @@ is ever random, and the guide explains exactly where each reading comes from.
 | Tool | What it does |
 | --- | --- |
 | **START HUNT** | The all-in-one. An unattended hunt: it learns the empty room, then watches with every sense at once. It runs a presence engine, asks questions, raises an alarm and writes a full report. Ends by itself after 4 hours. |
+| **SPIRIT BOX** | A real sweep across every 2.4 and 5 GHz Wi-Fi channel at P-SB7 speeds. Each break-through is a voice fragment and a letter; the letters spell words. |
+| **MOTION TRAP** | A seismograph, and a trap that trips if POOM is moved or feels a vibration. |
 | **LAST RESULTS** | The summary, the seismograph-style graph and every event of the last hunt. |
 | **RF METER** | A needle and five lamps for new radio activity, plus the nearest presence and the chip temperature. |
 | **DISTANCE** | How far each unexplained Bluetooth signal is (1, 3 and 10 m marked). |
 | **SIGNALS** | Live Bluetooth, Wi-Fi and Zigbee traffic. |
 | **RF SWEEP** | Raw radio energy across the 2.4 GHz band, with spikes logged. |
 | **WI-FI FIELD** | Movement and breathing rhythms in the Wi-Fi field (CSI), RuvSense-style. |
-| **MOTION TRAP** | A seismograph, and a trap that trips if POOM is moved or feels a vibration. |
-| **SPIRIT BOX** | A real sweep across every 2.4 and 5 GHz Wi-Fi channel at P-SB7 speeds. Each break-through is a voice fragment and a letter; the letters spell words. |
-| **EVIDENCE** | Everything logged, with times, saved as a case file on request. |
+| **EVIDENCE** | Everything logged, with times, saved to the SD card by itself as it happens. |
 
 <p>
 <img src="screenshots/03-list.png" width="32%"> <img src="screenshots/06-hunt-watching.png" width="32%"> <img src="screenshots/08-alarm.png" width="32%">
@@ -54,8 +54,9 @@ hunt's report and graph from the files it saved as it went.
 
 ## How it works, in short
 
-- **It learns first.** Hand tools calibrate themselves for one minute the first time you open
-  them ("put down, leave the room"), then play a tune and say ALL SET. A hunt learns the empty
+- **It learns first, when you say so.** Nothing calibrates in the background. A tool that needs
+  the place learned says so when you open it, and A starts one minute of calibrating ("put down
+  and walk away"), then a tune plays and it says ALL SET. A hunt learns the empty
   room for about 3½ minutes after you leave. Nothing counts and nothing can alarm while it's
   learning.
 - **Senses must agree.** Radio and the Wi-Fi field only count when a physical sense agrees
@@ -70,6 +71,15 @@ hunt's report and graph from the files it saved as it went.
 
 The full guide, with every screen, button, sound and light, is in
 [`docs/POLTERPOOM.md`](docs/POLTERPOOM.md).
+
+## Indoors and outdoors
+
+PolterPoom works anywhere, from a house to an outdoor graveyard with no Wi-Fi, no phones and
+hardly any radio around. Indoors it has more to read. Outdoors every tool still runs, and the
+radio tools honestly show little or nothing, because there's little to hear. A hunt outdoors leans
+on motion, knocks and temperature. WI-FI FIELD is the one tool that needs a Wi-Fi network nearby;
+with none around it says **NO WI-FI HERE** and every other tool carries on without it. During a
+hunt with no Wi-Fi, the radios simply take turns listening instead.
 
 ## Controls
 
@@ -144,7 +154,7 @@ without one it still runs and says NOT SAVED.
   reads.
 - **The thermometer is inside the motion chip,** so it needs about 10 minutes lying still to
   settle, and it's slower than a probe in the air.
-- **The Wi-Fi field watches one link to one router.**
+- **The Wi-Fi field watches one link to one router,** so it needs Wi-Fi nearby.
 - **Nothing here can confirm a spirit.** PolterPoom finds changes it can't explain and is honest
   about the odds.
 
@@ -171,6 +181,4 @@ from Claude, an AI assistant made by Anthropic.
 
 ## Licence
 
-MIT, copyright (c) 2026 Jay Chugstein. See [LICENSE](LICENSE). The POOM's NFC module
-(`poom_nfc`) is GPL-3.0-or-later, so a firmware built with it is shared under the GPL's terms,
-as the POOM firmware already is. See [CREDITS.md](CREDITS.md).
+MIT, copyright (c) 2026 Jay Chugstein. See [LICENSE](LICENSE) and [CREDITS.md](CREDITS.md).

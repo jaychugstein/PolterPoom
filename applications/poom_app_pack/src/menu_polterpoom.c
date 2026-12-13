@@ -7,15 +7,21 @@
 // The idea: kill the power at the breaker, clear the electronics out of the room, calibrate,
 // and from then on anything the POOM hears or feels is unexplained.
 //
-// It opens on SET CLOCK, then CALIBRATE, then a list (UP / DOWN choose, A opens, B goes back;
-// B on the list leaves PolterPoom):
+// It opens on the title card and its theme, then SET CLOCK, then a list (UP / DOWN choose,
+// A opens, B goes back; B on the list leaves PolterPoom). Nothing calibrates on its own: a tool
+// that needs the room learned says so when it's opened, and A starts its calibration.
 //   START HUNT   - set POOM down, a 15 s countdown, leave the room. It spends its first 3.5
 //                  minutes learning the empty room, then watches alone. A presence engine weighs
 //                  every clue (new signals, the Wi-Fi field moving, a breathing rhythm, POOM being
-//                  moved, cold or hot spots, knocks, an NFC trigger object, "answers" to its
+//                  moved, cold or hot spots, knocks, "answers" to its
 //                  questions) and sounds a siren when it believes something is there. UP / DOWN
 //                  mark a moment, A ends the hunt and opens its results. Every hunt is kept.
 //                  Each hunt saves hunt_N.txt, hunt_N.csv and hunt_N.png in /polterpoom/ on the SD.
+//   SPIRIT BOX   - a real sweep: steps the Wi-Fi radio across every 2.4 and 5 GHz channel
+//                  (forward or reverse); static between stations, a voice fragment when a
+//                  transmission breaks through, a word when enough do
+//   MOTION TRAP  - a seismograph of every shake; A arms a motion trap. Knocks felt through the
+//                  table or floor (the motion chip's tap detector) are counted everywhere
 //   LAST RESULTS - the last hunt: summary, graph and events (LEFT / RIGHT flip pages)
 //   RF METER     - a needle and five lamps for radio signals (not the mains-frequency fields a
 //                  K-II reads), plus the motion chip's own temperature
@@ -24,26 +30,24 @@
 //   RF SWEEP     - raw radio energy on the 16 Zigbee channels (2405-2480 MHz) against the
 //                  calibrated room; a jump of 10 dB is a spike
 //   WI-FI FIELD  - watches one Wi-Fi signal (CSI) for the bending caused by something moving
-//                  through it; needs one Wi-Fi source, e.g. a phone hotspot at the room's edge
-//   MOTION TRAP  - a seismograph of every shake; A arms a motion trap. Knocks felt through the
-//                  table or floor (the motion chip's tap detector) are counted everywhere
-//   SPIRIT BOX   - a real sweep: steps the Wi-Fi radio across every 2.4 and 5 GHz channel
-//                  (forward or reverse); static between stations, a voice fragment when a
-//                  transmission breaks through, a word when enough do
-//   EVIDENCE     - everything caught since PolterPoom opened; A saves it as case_N.txt
+//                  through it; needs a Wi-Fi network nearby, and says NO WI-FI HERE without one
+//   EVIDENCE     - everything caught since PolterPoom opened; saves itself to case_N.txt
 //   SET CLOCK    - the POOM has no clock battery; set the time so the logs show real times
-//   CALIBRATE    - one minute of listening to every radio and keeping still; after that only
+//   CALIBRATE    - three minutes of listening to every radio and keeping still; after that only
 //                  NEW signals count anywhere in the app
 //
 // The radios take turns (Bluetooth 8 s, Wi-Fi 6 s, Zigbee 4 s, energy sweep 2 s) because they
 // share one antenna; WI-FI FIELD, SPIRIT BOX and RF SWEEP take a radio to themselves while open.
+// Each radio is switched fully off (and its memory handed back) before the next one starts, and
+// leaving PolterPoom switches them all off and unmounts the SD card if PolterPoom mounted it.
 //
 // Temperature comes from inside the motion chip, so it settles for 10 minutes, only counts
 // while the POOM has lain still for 2 minutes, and alarms on a 2 C change within a minute.
 //
 // The nine LEDs show the strength of what is being picked up, in the colour of the sense
 // (radio, temperature, movement, the Wi-Fi field, knocks). They only flash for a definite
-// presence (the alarm), about twice a second.
+// presence (the alarm), about twice a second. Every countdown blinks them once a second and
+// beeps each second for its last 10.
 //
 // Nothing random: every alarm, light and log entry comes from something a sensor picked up.
 // When two different senses fire within 8 s, that's logged as CONF and weighs heavily.
@@ -73,6 +77,7 @@
 #include "buzzer.h"
 #include "esp_attr.h"
 #include "esp_gap_ble_api.h"
+#include "esp_heap_caps.h"
 #include "esp_ieee802154.h"
 #include "esp_rom_sys.h"
 #include "esp_log.h"
@@ -85,7 +90,6 @@
 #include "poom_ble_scan.h"
 #include "poom_imu_stream.h"
 #include "poom_led_rainbow.h"
-#include "poom_nfc_controller.h"
 #include "poom_sbus.h"
 #include "poom_scanner_core.h"
 #include "poom_wifi_csi.h"
@@ -198,7 +202,7 @@ typedef enum
     EV_KNOCK,           /* the motion chip felt taps while the POOM lay still */
     EV_RFSPIKE,         /* raw radio energy jumped on a channel, well above the calibrated room */
     EV_MARK,            /* you pressed UP / DOWN during a hunt: "I heard / saw something" */
-    EV_OBJECT,          /* the trigger object (an NFC tag on the POOM) moved off its spot */
+    EV_OBJECT,          /* no longer used; kept so old hunt files still read */
     EV_NOTE,            /* something worth writing down that isn't a detection */
     EV_HUMAN,           /* the signs of a living person lined up: left out of the score */
     EV_COUNT
@@ -233,6 +237,21 @@ static void spook_tone_(uint32_t freq_hz, uint32_t duration_ms)
     buzzer_tone(freq_hz, duration_ms);
     const int64_t until = esp_timer_get_time() + (int64_t)(duration_ms + 250U) * 1000LL;
     s_self_noise_until_us = (until > s_self_noise_until_us) ? until : s_self_noise_until_us;
+}
+/* Every countdown, anywhere: a short beep each second for its last 10 seconds (a higher one for
+   the last 3), and the lights blink once each second the whole way down. */
+static int s_cd_shown = -1;
+static void spook_countdown_beep_(int secs_left)
+{
+    if (secs_left == s_cd_shown)
+    {
+        return;
+    }
+    s_cd_shown = secs_left;
+    if ((secs_left >= 1) && (secs_left <= 10))
+    {
+        spook_tone_((secs_left <= 3) ? 1568U : 1175U, 60U);
+    }
 }
 static int s_hunt_human;                    /* times it happened this hunt */
 static float s_temp_dev;        /* how far the temperature is from the room's normal right now (C) */
@@ -1249,7 +1268,7 @@ static int s_confirm_count;
    any moment. So the radio senses (new signals, radio spikes, signal wobbles) and the Wi-Fi field
    (read by the same Wi-Fi radio, so other gear's traffic moves it too) only push the presence
    engine when a sense that isn't radio fired in the same 8 seconds: temperature, POOM being moved
-   or the trigger object, knocks. Radio is still logged, graphed and counted in the report. */
+   knocks. Radio is still logged, graphed and counted in the report. */
 static bool spook_physical_recent_(int64_t now)
 {
     static const int phys[3] = {1, 2, 4};   /* temperature, moved, knocks */
@@ -1324,6 +1343,7 @@ static void spook_log_(spook_ev_type_t type, const char *text)
 static const char *spook_ev_label_(uint8_t type);
 static void spook_rec_note_(spook_ev_type_t type, const char *text);
 static bool s_rec_on;                      /* a hunt is being recorded (even with no SD card) */
+static void spook_case_append_(void);
 static void spook_log_raw_(spook_ev_type_t type, const char *text)
 {
     if (s_rec_on)
@@ -1359,6 +1379,7 @@ static void spook_log_raw_(spook_ev_type_t type, const char *text)
     e->t_ms = (uint32_t)((esp_timer_get_time() - s_start_us) / 1000);
     e->type = (uint8_t)type;
     (void)snprintf(e->text, sizeof(e->text), "%s", text);
+    spook_case_append_();   /* EVIDENCE saves itself: straight onto the SD card */
 }
 
 static const char *spook_ev_label_(uint8_t type)
@@ -1453,103 +1474,93 @@ static void spook_fmt_time_(uint32_t t_ms, char *out, size_t len)
 }
 
 
-/* Writes the evidence log to /sdcard/polterpoom/case_N.txt (its own numbering, so a case file
-   never takes a hunt's number). */
-static float s_case_temp_base = 0.0f;   /* the room's normal temperature, from calibrating */
-static bool s_case_temp_ok;
-static void spook_save_log_(void)
+/* EVIDENCE saves itself: every entry goes straight into /sdcard/polterpoom/case_N.txt as it
+   happens, so nothing is lost if the battery runs flat. One case file each time PolterPoom opens,
+   made with the first entry (its own numbering, so a case file never takes a hunt's number). */
+static char s_case_path[48];        /* this time's case file, or "" before the first entry */
+static int64_t s_case_retry_us;     /* no SD card: try again after this */
+static void spook_case_line_(FILE *f, const spook_ev_t *e)
 {
+    const uint32_t es = e->t_ms / 1000U;
+    if (s_clock_known)
+    {
+        const int32_t c = spook_clock_of_(e->t_ms);
+        const int h12 = ((c / 3600) % 12 == 0) ? 12 : (int)((c / 3600) % 12);
+        fprintf(f, "%2d:%02d:%02d %s  +%02lu:%02lu  %-5s %s\n", h12, (int)((c / 60) % 60), (int)(c % 60),
+                (c >= 43200) ? "PM" : "AM", (unsigned long)(es / 60U), (unsigned long)(es % 60U),
+                spook_ev_label_(e->type), e->text);
+    }
+    else
+    {
+        fprintf(f, "+%02lu:%02lu  %-5s %s\n", (unsigned long)(es / 60U), (unsigned long)(es % 60U),
+                spook_ev_label_(e->type), e->text);
+    }
+}
+
+static void spook_case_append_(void)
+{
+    if (s_log_count <= 0)
+    {
+        return;
+    }
+    if (s_case_path[0] != '\0')
+    {
+        FILE *f = fopen(s_case_path, "a");
+        if (f != NULL)
+        {
+            spook_case_line_(f, &s_log[s_log_count - 1]);
+            fclose(f);
+        }
+        return;
+    }
+    /* the first entry: make the file, and write everything on the list so far */
+    const int64_t now = esp_timer_get_time();
+    if (now < s_case_retry_us)
+    {
+        return;
+    }
+    s_case_retry_us = now + 30000000LL;   /* no card yet: look again in 30 seconds, not every entry */
     sd_card_begin();
     if (!sd_card_is_mounted() && (sd_card_mount() != ESP_OK))
     {
-        (void)snprintf(s_saved_msg, sizeof(s_saved_msg), "NO SD CARD");
-        s_saved_until_us = esp_timer_get_time() + 2000000LL;
         return;
     }
     (void)sd_card_create_dir("polterpoom");
-
     char path[48];
     int n = 1;
     for (; n < 1000; ++n)
     {
         (void)snprintf(path, sizeof(path), "/sdcard/polterpoom/case_%d.txt", n);
-        FILE *f = fopen(path, "r");
-        if (f == NULL)
+        FILE *t = fopen(path, "r");
+        if (t == NULL)
         {
             break;
         }
-        fclose(f);
+        fclose(t);
     }
-
+    if (n >= 1000)
+    {
+        return;
+    }
     FILE *f = fopen(path, "w");
     if (f == NULL)
     {
-        (void)snprintf(s_saved_msg, sizeof(s_saved_msg), "SAVE FAILED");
-        s_saved_until_us = esp_timer_get_time() + 2000000LL;
         return;
     }
-    const uint32_t len_s = (uint32_t)((esp_timer_get_time() - s_start_us) / 1000000LL);
     fprintf(f, "POLTERPOOM CASE FILE %d\n", n);
-    fprintf(f, "Session length  %lu:%02lu\n", (unsigned long)(len_s / 60U), (unsigned long)(len_s % 60U));
-    if (s_clock_known)
-    {
-        const int32_t c = spook_clock_of_(0U);
-        const time_t now_t = time(NULL);
-        struct tm lt;
-        (void)localtime_r(&now_t, &lt);
-        char date[20] = "";
-        if (!s_date_made_up)
-        {
-            (void)strftime(date, sizeof(date), "  (%Y-%m-%d)", &lt);
-        }
-        fprintf(f, "Started         %d:%02d %s%s\n", ((c / 3600) % 12 == 0) ? 12 : (int)((c / 3600) % 12),
-                (int)((c / 60) % 60), (c >= 43200) ? "PM" : "AM", date);
-    }
-    if (s_case_temp_ok)
-    {
-        fprintf(f, "Chip temp       %.1f C at calibration (the motion chip's own thermometer;\n"
-                   "                alarm on a 2.0 C change within a minute while lying still)\n", (double)s_case_temp_base);
-    }
-    int counts[EV_COUNT] = {0};
-    for (int i = 0; i < s_log_count; ++i)
-    {
-        counts[(s_log[i].type < EV_COUNT) ? s_log[i].type : 0]++;
-    }
-    fprintf(f, "Senses agreeing %d time(s)\n", s_confirm_count);
+    fprintf(f, "Everything on the EVIDENCE list, written as it happened.\n");
     fprintf(f, "Senses: Bluetooth, Wi-Fi and Zigbee traffic, raw radio energy (16 channels),\n"
                "        Wi-Fi field motion, chip temperature, knocks and vibration.\n"
                "        Phones, watches and earbuds are ignored. The RF meter reads radio,\n"
-               "        not the mains-frequency fields a K-II reads.\n\n");
-    fprintf(f, "Totals:");
-    for (int k = 0; k < EV_COUNT; ++k)
-    {
-        if (counts[k] > 0)
-        {
-            fprintf(f, "  %s %d", spook_ev_label_((uint8_t)k), counts[k]);
-        }
-    }
-    fprintf(f, s_clock_known ? "\n\nCLOCK        INTO HUNT  TYPE  READING\n" : "\n\nINTO HUNT  TYPE  READING\n"
-                               "(set the clock with SET CLOCK to also log the time of day)\n");
+               "        not the mains-frequency fields a K-II reads.\n");
+    fprintf(f, "Each line: the time of day (once the clock is set), the time since PolterPoom\n"
+               "opened, the type and the reading. Hunts also save their own hunt_N.txt.\n\n");
     for (int i = 0; i < s_log_count; ++i)
     {
-        const uint32_t es = s_log[i].t_ms / 1000U;
-        if (s_clock_known)
-        {
-            const int32_t c = spook_clock_of_(s_log[i].t_ms);
-            const int h12 = ((c / 3600) % 12 == 0) ? 12 : (int)((c / 3600) % 12);
-            fprintf(f, "%2d:%02d:%02d %s  +%02lu:%02lu  %-5s %s\n", h12, (int)((c / 60) % 60), (int)(c % 60),
-                    (c >= 43200) ? "PM" : "AM", (unsigned long)(es / 60U), (unsigned long)(es % 60U),
-                    spook_ev_label_(s_log[i].type), s_log[i].text);
-        }
-        else
-        {
-            fprintf(f, "+%02lu:%02lu  %-5s %s\n", (unsigned long)(es / 60U), (unsigned long)(es % 60U),
-                    spook_ev_label_(s_log[i].type), s_log[i].text);
-        }
+        spook_case_line_(f, &s_log[i]);
     }
     fclose(f);
-    (void)snprintf(s_saved_msg, sizeof(s_saved_msg), "SAVED CASE_%d", n);
-    s_saved_until_us = esp_timer_get_time() + 2000000LL;
+    (void)snprintf(s_case_path, sizeof(s_case_path), "%s", path);
 }
 
 /* "9:15:03 PM  +1:02:40  KNCK  KNOCK x3": the time of day (if the clock is set), then how long
@@ -1802,7 +1813,6 @@ static void spook_rec_feed_(uint32_t t_ms, float pres, float temp_c, int rf_db, 
 }
 
 static void spook_rec_png_(void);
-static void spook_obj_stop_(bool wait);
 static void spook_hunt_report_(void);
 static bool s_hunt_rebuilt;   /* the hunt being reported was rebuilt from its files after it stopped early */
 
@@ -1891,7 +1901,6 @@ static void spook_hunt_close_(void)
 {
     const uint32_t now_ms = (uint32_t)((esp_timer_get_time() - s_start_us) / 1000);
     s_hunt_len_ms = now_ms - s_hunt_start_ms;
-    spook_obj_stop_(false);
     s_human_active = false;
     if (s_rec_on)
     {
@@ -2004,12 +2013,27 @@ static bool spook_hunt_rebuild_(int n)
     {
         return false;
     }
-    static char line[160];
+    /* scratch for reading the files back: taken only while a hunt is rebuilt, then given back */
+    typedef struct
+    {
+        char line[160];
+        uint8_t human[1024];   /* which 5 s samples were "human likely" (up to 11 hours) */
+        spook_ev_t evs[SPOOK_REC_MARKS * 3];
+    } spook_rebuild_scratch_t;
+    spook_rebuild_scratch_t *rb = (spook_rebuild_scratch_t *)calloc(1, sizeof(*rb));
+    if (rb == NULL)
+    {
+        fclose(f);
+        return false;
+    }
+    char *const line = rb->line;
+    uint8_t *const human = rb->human;
+    spook_ev_t *const evs = rb->evs;
     bool finished = false;
     bool clock = false;
     int32_t start_tod = 0;
     /* first look: is it finished, and when did it start? */
-    while (fgets(line, sizeof(line), f) != NULL)
+    while (fgets(line, sizeof(rb->line), f) != NULL)
     {
         unsigned h = 0, m = 0;
         char ap[3] = "";
@@ -2027,6 +2051,7 @@ static bool spook_hunt_rebuild_(int n)
     if (finished)
     {
         fclose(f);
+        free(rb);
         return false;
     }
 
@@ -2058,11 +2083,9 @@ static bool spook_hunt_rebuild_(int n)
     (void)snprintf(csv, sizeof(csv), "/sdcard/polterpoom/hunt_%d.csv", n);
     FILE *c = fopen(csv, "r");
     int knocks = 0;
-    static uint8_t human[1024];   /* which 5 s samples were "human likely" (up to 11 hours) */
-    (void)memset(human, 0, sizeof(human));
     if (c != NULL)
     {
-        while (fgets(line, sizeof(line), c) != NULL)
+        while (fgets(line, sizeof(rb->line), c) != NULL)
         {
             /* clock,into_hunt,presence_pct,temp_change_c,radio_spike_db,poom_moved,wifi_field,knocks,events */
             char *fld[9] = {0};
@@ -2101,7 +2124,7 @@ static bool spook_hunt_rebuild_(int n)
             }
             knocks += s_rec_cur.knock;
             const uint32_t si = es / (SPOOK_REC_BASE_MS / 1000U);
-            if ((s_rec_cur.flags & REC_HUMAN) && (si < 8U * sizeof(human)))
+            if ((s_rec_cur.flags & REC_HUMAN) && (si < 8U * sizeof(rb->human)))
             {
                 human[si / 8U] |= (uint8_t)(1U << (si % 8U));   /* a living person was the likely cause here */
             }
@@ -2125,9 +2148,8 @@ static bool spook_hunt_rebuild_(int n)
     }
     /* the events: counts for the score, and the moments for the graph */
     rewind(f);
-    static spook_ev_t evs[SPOOK_REC_MARKS * 3];
     int nev = 0;
-    while (fgets(line, sizeof(line), f) != NULL)
+    while (fgets(line, sizeof(rb->line), f) != NULL)
     {
         char a[16] = "", b[16] = "", c[16] = "", d[16] = "", text[40] = "";
         uint32_t es = 0U;
@@ -2191,7 +2213,7 @@ static bool spook_hunt_rebuild_(int n)
             default: break;
         }
         if (((type == EV_PRESENCE) || (type == EV_MARK) || (type == EV_ANSWER) || (type == EV_COLD) ||
-             (type == EV_OBJECT) || (type == EV_HUMAN)) && (nev < (int)(sizeof(evs) / sizeof(evs[0]))))
+             (type == EV_OBJECT) || (type == EV_HUMAN)) && (nev < (int)(sizeof(rb->evs) / sizeof(rb->evs[0]))))
         {
             evs[nev].t_ms = es * 1000U;
             evs[nev].type = (uint8_t)type;
@@ -2222,6 +2244,7 @@ static bool spook_hunt_rebuild_(int n)
             s_rec_marks[j - 1] = t;
         }
     }
+    free(rb);   /* the files are read: the scratch goes back before the report and its picture */
 
     s_hunt_len_ms = s_rec_k * SPOOK_REC_BASE_MS;
     const int saved_knocks = s_knocks_total;
@@ -2406,14 +2429,17 @@ static const uint8_t s_png_pal[16][3] = {
     {11, 13, 16}, {28, 33, 40}, {93, 102, 112}, {154, 163, 173}, {242, 242, 242}, {255, 77, 77},
     {90, 150, 255}, {56, 214, 255}, {255, 140, 40}, {190, 110, 255}, {255, 210, 63}, {80, 225, 110},
     {225, 225, 80}, {255, 179, 71}, {44, 51, 60}, {235, 240, 255}};
-static uint8_t s_png_band[SPOOK_PNG_BAND * SPOOK_PNG_ROW];
+#define SPOOK_PNG_BAND_BYTES (SPOOK_PNG_BAND * SPOOK_PNG_ROW)
+/* the strip being drawn: borrowed only while the picture is written, so the memory is free
+   for the Wi-Fi radio the rest of the time */
+static uint8_t *s_png_band;
 static int s_png_y0;
 static uint32_t s_png_crc;
 
 static void spook_png_px_(int x, int y, uint8_t c)
 {
     const int r = y - s_png_y0;
-    if ((x < 0) || (x >= SPOOK_PNG_W) || (r < 0) || (r >= SPOOK_PNG_BAND))
+    if ((s_png_band == NULL) || (x < 0) || (x >= SPOOK_PNG_W) || (r < 0) || (r >= SPOOK_PNG_BAND))
     {
         return;
     }
@@ -2722,15 +2748,18 @@ static void spook_rec_png_(void)
     {
         return;
     }
-    static spook_png_info_t in;
-    (void)memset(&in, 0, sizeof(in));
+    spook_png_info_t *const in = (spook_png_info_t *)calloc(1, sizeof(*in));   /* only while it's drawn */
+    if (in == NULL)
+    {
+        return;   /* no memory for the picture: the report and the readings are still saved */
+    }
     spook_score_t sc;
     spook_encounter_score_(&sc);
     const bool detected = (sc.total >= 50) || (s_hunt_alarms > 0);
-    in.vcol = detected ? PC_RED : ((sc.total >= 25) ? PC_AMBER : PC_MID);
-    (void)snprintf(in.title, sizeof(in.title), s_hunt_rebuilt ? "POLTERPOOM  HUNT %d  (REBUILT)" : "POLTERPOOM  HUNT %d", s_hunt_n);
-    (void)snprintf(in.verdict, sizeof(in.verdict), "%s", spook_verdict_(&sc));
-    (void)snprintf(in.strength, sizeof(in.strength), "ENCOUNTER STRENGTH %d/100 %s", sc.total, spook_score_word_(sc.total));
+    in->vcol = detected ? PC_RED : ((sc.total >= 25) ? PC_AMBER : PC_MID);
+    (void)snprintf(in->title, sizeof(in->title), s_hunt_rebuilt ? "POLTERPOOM  HUNT %d  (REBUILT)" : "POLTERPOOM  HUNT %d", s_hunt_n);
+    (void)snprintf(in->verdict, sizeof(in->verdict), "%s", spook_verdict_(&sc));
+    (void)snprintf(in->strength, sizeof(in->strength), "ENCOUNTER STRENGTH %d/100 %s", sc.total, spook_score_word_(sc.total));
     char a[16], b[16], date[16] = "";
     spook_clock12_(s_hunt_start_ms, false, a, sizeof(a));
     spook_clock12_(s_hunt_start_ms + s_hunt_len_ms, false, b, sizeof(b));
@@ -2742,7 +2771,7 @@ static void spook_rec_png_(void)
         (void)strftime(date, sizeof(date), "%Y-%m-%d  ", &lt);
     }
     const uint32_t ls = s_hunt_len_ms / 1000U;
-    (void)snprintf(in.sub, sizeof(in.sub), "%s%s TO %s   WATCHED %lu:%02lu:%02lu", date, a, b, (unsigned long)(ls / 3600U),
+    (void)snprintf(in->sub, sizeof(in->sub), "%s%s TO %s   WATCHED %lu:%02lu:%02lu", date, a, b, (unsigned long)(ls / 3600U),
                    (unsigned long)((ls / 60U) % 60U), (unsigned long)(ls % 60U));
     int pk_p = 0, pk_t = 0, pk_r = 0, pk_m = 0, pk_f = 0, pk_k = 0;
     for (int i = 0; i < s_rec_n; ++i)
@@ -2754,38 +2783,47 @@ static void spook_rec_png_(void)
         pk_f = (s_rec[i].field > pk_f) ? s_rec[i].field : pk_f;
         pk_k = (s_rec[i].knock > pk_k) ? s_rec[i].knock : pk_k;
     }
-    in.n = s_rec_n;
-    in.lane_max[0] = 100.0f;
-    in.lane_max[1] = (abs(pk_t) > 25) ? (float)abs(pk_t) : 25.0f;   /* at least 2.5 C full scale */
-    in.lane_max[2] = (pk_r > 30) ? (float)pk_r : 30.0f;
-    in.lane_max[3] = 100.0f;
-    in.lane_max[4] = 100.0f;
-    in.lane_max[5] = (pk_k > 4) ? (float)pk_k : 4.0f;
-    (void)snprintf(in.peak[0], sizeof(in.peak[0]), "PEAK %d%%", pk_p);
-    (void)snprintf(in.peak[1], sizeof(in.peak[1]), "BIGGEST %+.1fC", (double)pk_t / 10.0);
-    (void)snprintf(in.peak[2], sizeof(in.peak[2]), "PEAK %d DB", pk_r);
-    (void)snprintf(in.peak[3], sizeof(in.peak[3]), "PEAK %d", pk_m);
-    (void)snprintf(in.peak[4], sizeof(in.peak[4]), "PEAK %d", pk_f);
-    (void)snprintf(in.peak[5], sizeof(in.peak[5]), "%d IN ALL", s_knocks_total);
-    (void)snprintf(in.foot[0], sizeof(in.foot[0]), "TALLER MEANS STRONGER. STRIPES: HUMAN LIKELY, LEFT OUT OF THE SCORE. THE FIRST MINUTES LEARN THE ROOM.");
-    (void)snprintf(in.foot[1], sizeof(in.foot[1]), "EVERY READING: HUNT_%d.CSV     EVERY EVENT: HUNT_%d.TXT", s_hunt_n, s_hunt_n);
-    in.span_ms = (float)((s_rec_n > 0) ? s_rec_n : 1) * (float)s_rec_spc * (float)SPOOK_REC_BASE_MS;
+    in->n = s_rec_n;
+    in->lane_max[0] = 100.0f;
+    in->lane_max[1] = (abs(pk_t) > 25) ? (float)abs(pk_t) : 25.0f;   /* at least 2.5 C full scale */
+    in->lane_max[2] = (pk_r > 30) ? (float)pk_r : 30.0f;
+    in->lane_max[3] = 100.0f;
+    in->lane_max[4] = 100.0f;
+    in->lane_max[5] = (pk_k > 4) ? (float)pk_k : 4.0f;
+    (void)snprintf(in->peak[0], sizeof(in->peak[0]), "PEAK %d%%", pk_p);
+    (void)snprintf(in->peak[1], sizeof(in->peak[1]), "BIGGEST %+.1fC", (double)pk_t / 10.0);
+    (void)snprintf(in->peak[2], sizeof(in->peak[2]), "PEAK %d DB", pk_r);
+    (void)snprintf(in->peak[3], sizeof(in->peak[3]), "PEAK %d", pk_m);
+    (void)snprintf(in->peak[4], sizeof(in->peak[4]), "PEAK %d", pk_f);
+    (void)snprintf(in->peak[5], sizeof(in->peak[5]), "%d IN ALL", s_knocks_total);
+    (void)snprintf(in->foot[0], sizeof(in->foot[0]), "TALLER MEANS STRONGER. STRIPES: HUMAN LIKELY, LEFT OUT OF THE SCORE. THE FIRST MINUTES LEARN THE PLACE.");
+    (void)snprintf(in->foot[1], sizeof(in->foot[1]), "EVERY READING: HUNT_%d.CSV     EVERY EVENT: HUNT_%d.TXT", s_hunt_n, s_hunt_n);
+    in->span_ms = (float)((s_rec_n > 0) ? s_rec_n : 1) * (float)s_rec_spc * (float)SPOOK_REC_BASE_MS;
     static const int step_min[8] = {1, 2, 5, 10, 15, 30, 60, 120};
-    in.tick_min = 120;
+    in->tick_min = 120;
     for (int i = 0; i < 8; ++i)
     {
-        if ((in.span_ms / (60000.0f * (float)step_min[i])) <= 10.0f)
+        if ((in->span_ms / (60000.0f * (float)step_min[i])) <= 10.0f)
         {
-            in.tick_min = step_min[i];
+            in->tick_min = step_min[i];
             break;
         }
     }
 
     char path[48];
     (void)snprintf(path, sizeof(path), "/sdcard/polterpoom/hunt_%d.png", s_hunt_n);
+    s_png_band = (uint8_t *)malloc(SPOOK_PNG_BAND_BYTES);
+    if (s_png_band == NULL)
+    {
+        free(in);
+        return;   /* no memory for the picture: the report and the readings are still saved */
+    }
     FILE *f = fopen(path, "wb");
     if (f == NULL)
     {
+        free(s_png_band);
+        s_png_band = NULL;
+        free(in);
         return;
     }
     static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
@@ -2811,8 +2849,8 @@ static void spook_rec_png_(void)
     for (s_png_y0 = 0; s_png_y0 < SPOOK_PNG_H; s_png_y0 += SPOOK_PNG_BAND)
     {
         const int rows = ((SPOOK_PNG_H - s_png_y0) < SPOOK_PNG_BAND) ? (SPOOK_PNG_H - s_png_y0) : SPOOK_PNG_BAND;
-        (void)memset(s_png_band, 0, sizeof(s_png_band));   /* filter 0, background colour 0 */
-        spook_png_scene_(&in);
+        (void)memset(s_png_band, 0, SPOOK_PNG_BAND_BYTES);   /* filter 0, background colour 0 */
+        spook_png_scene_(in);
         const uint32_t raw = (uint32_t)(rows * SPOOK_PNG_ROW);
         for (uint32_t i = 0; i < raw; ++i)
         {
@@ -2840,6 +2878,9 @@ static void spook_rec_png_(void)
     spook_png_chunk_begin_(f, "IEND", 0U);
     spook_png_chunk_end_(f);
     fclose(f);
+    free(s_png_band);
+    s_png_band = NULL;
+    free(in);
 }
 
 static int16_t spook_htext_width_(const char *t)
@@ -2923,7 +2964,6 @@ static void spook_htext_(int16_t x, int16_t y, const char *t, uint8_t color)
 static const char *s_hdr_title;
 static int s_hdr_dot = -1;
 static const char *s_hdr_right;
-static const char *s_ftr_text;
 static const char *s_ctl_ud, *s_ctl_a, *s_ctl_b;
 
 static void spook_header_(const char *title)
@@ -2956,13 +2996,7 @@ static void spook_header_finish_(void)
             b[p * ARDUBOY_WIDTH + x] = (uint8_t)(col >> (p * 8));
         }
     }
-    if (s_ftr_text != NULL)
-    {
-        const int16_t w = (int16_t)(strlen(s_ftr_text) * 6 - 1);
-        spook_text_((int16_t)((ARDUBOY_WIDTH - w) / 2), 55, s_ftr_text);
-        s_ftr_text = NULL;
-    }
-    else if ((s_ctl_ud != NULL) || (s_ctl_a != NULL) || (s_ctl_b != NULL))
+    if ((s_ctl_ud != NULL) || (s_ctl_a != NULL) || (s_ctl_b != NULL))
     {
         /* measure, then spread the items evenly across the bottom */
         const char *lab[3] = {s_ctl_ud, s_ctl_a, s_ctl_b};
@@ -3066,11 +3100,6 @@ static void spook_header_finish_(void)
     s_hdr_title = NULL;
     s_hdr_right = NULL;
     s_hdr_dot = -1;
-}
-
-static void spook_footer_(const char *text)
-{
-    s_ftr_text = text;   /* a plain message instead of the controls (drawn by spook_header_finish_) */
 }
 
 /* The control bar: each button drawn as a little white key with its name on it, then what it does
@@ -3415,6 +3444,14 @@ static int spook_channel_mhz_(uint8_t ch)
     return (ch <= 13U) ? (2407 + 5 * (int)ch) : (5000 + 5 * (int)ch);
 }
 
+/* the spirit box's radio start: how many tries failed in a row, and whether it stopped trying */
+#define SPOOK_SB_MAX_TRIES (5)
+static int s_sb_fails;
+static bool s_sb_gave_up;
+static int s_sb_fail_kb;
+static int s_heap_open_kb;   /* free memory when PolterPoom opened, before any radio */
+static int s_sb_fail_code;
+
 /* SPIRIT: sweeps the real radio channels one step at a time. The marker glides along the dial,
    the trace scrolls, and a word "tunes in": its letters scramble, then settle one by one. */
 static void spook_draw_spirit_(uint8_t ch, int idx, int count, int speed_ms, int dir, const uint8_t *trace,
@@ -3426,6 +3463,18 @@ static void spook_draw_spirit_(uint8_t ch, int idx, int count, int speed_ms, int
     char buf[16];
     if (!radio_ok)
     {
+        if (s_sb_gave_up)
+        {
+            char kb[24];
+            char kb0[24];
+            (void)snprintf(kb, sizeof(kb), "CODE %X: %dK FREE,", (unsigned)s_sb_fail_code & 0xFFFU, s_sb_fail_kb);
+            (void)snprintf(kb0, sizeof(kb0), "%dK WHEN IT OPENED.", s_heap_open_kb);
+            spook_text_c_(12, "THE RADIO WOULDN'T");
+            spook_text_c_(22, "START THIS TIME.");
+            spook_text_c_(31, kb);
+            spook_text_c_(40, kb0);
+            return;
+        }
         spook_text_c_(26, "RADIO STARTING...");
         spook_busy_bar_(14, 38, 100, 7, 1.0f);
         return;
@@ -3808,114 +3857,6 @@ static spook_radio_t s_radio = RADIO_NONE;
 
 
 /* ======================================================================== */
-/* The trigger object: an NFC tag resting on the POOM                       */
-/* ======================================================================== */
-/* Investigators leave a small object out and watch whether it moves. Stick an NFC sticker, tag or
-   key fob under something small and light (a toy, a ball, a coin) and rest it on the POOM's NFC
-   spot before starting a hunt. Every 1.5 seconds the POOM checks the same tag is still there. NFC
-   only reaches a few centimetres, so if the object shifts even slightly the tag drops out of range
-   and OBJECT MOVED is logged. Missed twice in a row counts, so one bad read can't trigger it.
-   Phones and bank cards often show a new ID every time, so they can't be used as the object.
-   It runs in its own task so the screen never waits on the radio. */
-static volatile int s_obj_state;      /* 0 no object, 1 watching it, 2 it moved */
-static volatile int s_obj_event;      /* 1 object found, 2 moved, 3 back on its spot: the main loop logs it */
-static volatile bool s_obj_run;
-static TaskHandle_t s_obj_task;
-
-static bool spook_obj_scan_(uint32_t timeout_ms, const poom_nfc_card_id_t *want, poom_nfc_card_id_t *first)
-{
-    poom_nfc_card_id_t cards[4];
-    size_t n = 0U;
-    (void)poom_nfc_controller_scan_found_cards(timeout_ms, cards, 4U, &n);
-    if ((n > 0U) && (first != NULL))
-    {
-        *first = cards[0];
-    }
-    if (want == NULL)
-    {
-        return (n > 0U);
-    }
-    for (size_t i = 0U; i < n; ++i)
-    {
-        if (poom_nfc_card_id_equal(&cards[i], want))
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
-static void spook_obj_task_(void *arg)
-{
-    (void)arg;
-    poom_nfc_card_id_t want;
-    (void)memset(&want, 0, sizeof(want));
-    bool have = false;
-    for (int tries = 0; s_obj_run && (tries < 3) && !have; ++tries)
-    {
-        have = spook_obj_scan_(250U, NULL, &want);
-    }
-    if (have && s_obj_run)
-    {
-        s_obj_state = 1;
-        s_obj_event = 1;
-    }
-    int misses = 0;
-    while (s_obj_run && have)
-    {
-        vTaskDelay(pdMS_TO_TICKS(1500));
-        if (!s_obj_run)
-        {
-            break;
-        }
-        if (spook_obj_scan_(150U, &want, NULL))
-        {
-            misses = 0;
-            if (s_obj_state == 2)
-            {
-                s_obj_state = 1;
-                s_obj_event = 3;
-            }
-        }
-        else if ((++misses == 2) && (s_obj_state == 1))
-        {
-            s_obj_state = 2;
-            s_obj_event = 2;
-        }
-    }
-    poom_nfc_controller_stop();   /* the NFC chip off again */
-    s_obj_state = 0;
-    s_obj_task = NULL;
-    vTaskDelete(NULL);
-}
-
-static void spook_obj_start_(void)
-{
-    if (s_obj_task != NULL)
-    {
-        return;
-    }
-    s_obj_state = 0;
-    s_obj_event = 0;
-    s_obj_run = true;
-    if (xTaskCreate(spook_obj_task_, "spook_obj", 6144, NULL, 3, &s_obj_task) != pdPASS)
-    {
-        s_obj_task = NULL;
-        s_obj_run = false;
-    }
-}
-
-/* stops watching the object; with wait, holds on (up to 1 s) until the NFC chip is off */
-static void spook_obj_stop_(bool wait)
-{
-    s_obj_run = false;
-    for (int i = 0; wait && (s_obj_task != NULL) && (i < 50); ++i)
-    {
-        vTaskDelay(pdMS_TO_TICKS(20));
-    }
-}
-
-/* ======================================================================== */
 /* Knock detector: the LSM6DS3TR-C's built-in tap detection                  */
 /* ======================================================================== */
 static bool spook_lsm_write_(uint8_t reg, uint8_t val)
@@ -4113,7 +4054,7 @@ static void spook_draw_rfsweep_(bool live)
     }
     else
     {
-        spook_text_(3, 12, s_ed_have_base ? "ROOM NORMAL" : "LEARNING");
+        spook_text_(3, 12, s_ed_have_base ? "NORMAL SET" : "LEARNING");
     }
     (void)snprintf(buf, sizeof(buf), "%ddBm", top_dbm);
     spook_text_((int16_t)(125 - (int16_t)strlen(buf) * 6), 12, buf);
@@ -4157,6 +4098,7 @@ static poom_wifi_csi_t *s_csi;
 
 static void spook_radio_stop_(void)
 {
+    const bool was_on = (s_radio != RADIO_NONE);
     switch (s_radio)
     {
         case RADIO_BLE:
@@ -4190,8 +4132,15 @@ static void spook_radio_stop_(void)
             break;
     }
     s_radio = RADIO_NONE;
+    if (was_on)
+    {
+        /* a radio's own tasks are tidied away by the system a moment after it stops; wait for
+           that, so the next radio starts with all of that memory back */
+        vTaskDelay(pdMS_TO_TICKS(30));
+    }
 }
 
+static esp_err_t s_radio_last_err = ESP_OK;   /* why the last radio start failed, for the screen */
 static bool spook_radio_start_(spook_radio_t r)
 {
     esp_err_t err = ESP_FAIL;
@@ -4221,6 +4170,7 @@ static bool spook_radio_start_(spook_radio_t r)
             break;
     }
     s_radio = (err == ESP_OK) ? r : RADIO_NONE;
+    s_radio_last_err = err;
     return (err == ESP_OK);
 }
 
@@ -4338,14 +4288,28 @@ static const char *spook_act_name_(spook_act_t a)
 }
 
 static int s_csi_pick;   /* 0 = strongest Wi-Fi, 1 = next strongest, ... (see spook_sense_) */
-static bool spook_csi_begin_(int8_t *rssi_out, uint8_t *channel_out)
+/* Why the last try to start the Wi-Fi reading failed: 0 = it worked, 1 = no Wi-Fi was heard,
+   2 = the radio wouldn't start (most often not enough free memory). */
+static int s_csi_fail;
+static int s_csi_fail_kb;   /* free memory when it failed, in KB */
+
+/* One try: listen, pick, start. Returns 0 when the reading started, 1 when nothing was heard,
+   2 when the radio wouldn't start. */
+static int spook_csi_try_(bool active_scan, int8_t *rssi_out, uint8_t *channel_out)
 {
-    spook_radio_stop_();
-    const wifi_scan_config_t config = {.show_hidden = true, .scan_type = WIFI_SCAN_TYPE_PASSIVE, .scan_time.passive = 100U};
+    wifi_scan_config_t config = {.show_hidden = true, .scan_type = WIFI_SCAN_TYPE_PASSIVE, .scan_time.passive = 120U};
+    if (active_scan)
+    {
+        /* ask the Wi-Fi around to answer: it finds quiet ones a plain listen can miss */
+        config.scan_type = WIFI_SCAN_TYPE_ACTIVE;
+        config.scan_time.active.min = 60U;
+        config.scan_time.active.max = 150U;
+    }
     if (poom_wifi_scanner_scan_configured(&config) != ESP_OK)
     {
+        s_csi_fail_kb = (int)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024U);
         (void)poom_wifi_ctrl_deinit();
-        return false;
+        return 2;
     }
     const poom_wifi_scanner_ap_records_t *found = poom_wifi_scanner_get_ap_records();
     /* RuView uses the neighbours' Wi-Fi as "illuminators". Rank them strongest first and take
@@ -4391,20 +4355,54 @@ static bool spook_csi_begin_(int8_t *rssi_out, uint8_t *channel_out)
     {
         (void)poom_wifi_scanner_clear_ap_records();
         (void)poom_wifi_ctrl_deinit();
-        return false;
+        return 1;
     }
     const wifi_ap_record_t ap = found->records[best];
     if (poom_wifi_csi_start(&s_csi, ap.bssid, ap.primary) != ESP_OK)
     {
+        s_csi_fail_kb = (int)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024U);
         (void)poom_wifi_csi_stop(&s_csi);
         (void)poom_wifi_scanner_clear_ap_records();
         (void)poom_wifi_ctrl_deinit();
-        return false;
+        return 2;
     }
-    s_radio = RADIO_CSI;
     *rssi_out = ap.rssi;
     *channel_out = ap.primary;
-    return true;
+    return 0;
+}
+
+/* Finds the strongest Wi-Fi source and starts the disturbance detector on it. Blocks for a
+   few seconds while it listens. If nothing is heard it asks once more; if the radio won't
+   start it tries three times in all. Returns false when there is no Wi-Fi to watch. */
+static bool spook_csi_begin_(int8_t *rssi_out, uint8_t *channel_out)
+{
+    spook_radio_stop_();
+    /* a reading left over from before (its stop failed) would block a new one */
+    for (int tries = 0; (s_csi != NULL) && (tries < 10); ++tries)
+    {
+        if (poom_wifi_csi_stop(&s_csi) != ESP_OK)
+        {
+            vTaskDelay(pdMS_TO_TICKS(100));
+        }
+    }
+    (void)poom_wifi_ctrl_deinit();
+    vTaskDelay(pdMS_TO_TICKS(250));   /* let the radio and its memory settle after the round */
+    int heard_none = 0;
+    for (int attempt = 0; attempt < 3; ++attempt)
+    {
+        s_csi_fail = spook_csi_try_(attempt > 0, rssi_out, channel_out);
+        if (s_csi_fail == 0)
+        {
+            s_radio = RADIO_CSI;
+            return true;
+        }
+        if ((s_csi_fail == 1) && (++heard_none >= 2))
+        {
+            break;   /* two listens heard nothing: there's no Wi-Fi here (a graveyard, a field) */
+        }
+        vTaskDelay(pdMS_TO_TICKS(400));
+    }
+    return false;
 }
 
 /* ======================================================================== */
@@ -4457,7 +4455,7 @@ static void spook_draw_cal_done_(const char *tool)
     poom_arduboy_set_cursor(34, 14);
     (void)poom_arduboy_print("ALL SET");
     poom_arduboy_set_text_size(1);
-    spook_text_(34, 32, "ROOM LEARNED.");
+    spook_text_(34, 32, "ALL LEARNED.");
     spook_text_(34, 41, "PICK POOM UP.");
     if (tool != NULL)
     {
@@ -4481,7 +4479,8 @@ static void spook_cal_done_sound_(void)
     spook_tone_(1760U, 160U);
 }
 
-static void spook_draw_sweep_(int state, int pct, const char *listening, int bt, float wifi, float zb, int secs_left, int total_s)
+static void spook_draw_sweep_(int state, int pct, const char *listening, int bt, float wifi, float zb, int secs_left, int total_s,
+                              bool quick)
 {
     static uint32_t result_frame = 0;
     static int shown = 0;
@@ -4490,15 +4489,20 @@ static void spook_draw_sweep_(int state, int pct, const char *listening, int bt,
     {
         shown = 0;   /* the next result replays its reveal */
     }
-    if (state == 0)
+    if ((state == 0) && quick)
+    {
+        /* a tool that needs the room learned first: what to do, then A starts it */
+        spook_text_c_(13, "FIRST IT LEARNS THE");
+        spook_text_c_(22, "PLACE FOR 1 MINUTE.");
+        spook_text_c_(31, "PRESS A, PUT POOM");
+        spook_text_c_(40, "DOWN AND WALK AWAY.");
+    }
+    else if (state == 0)
     {
         spook_text_c_(13, "TURN OFF THE BREAKER");
         spook_text_c_(22, "CLEAR ELECTRONICS");
-        spook_text_c_(31, "OUT OF THE ROOM,");
-        spook_text_c_(40, "THEN CALIBRATE");
-        /* a little arrow nudging toward A */
-        const int16_t bob = (int16_t)((s_frame / 4U) % 2U);
-        poom_arduboy_fill_triangle(6, (int16_t)(49 + bob), 10, (int16_t)(49 + bob), 8, (int16_t)(52 + bob), WHITE);
+        spook_text_c_(31, "OUT OF THE AREA,");
+        spook_text_c_(40, "THEN PRESS A: 3 MIN");
     }
     else if (state == 1)
     {
@@ -4525,7 +4529,7 @@ static void spook_draw_sweep_(int state, int pct, const char *listening, int bt,
         poom_arduboy_set_text_size(1);
         spook_text_(98, 27, listening);
         spook_busy_bar_(10, 38, 108, 7, (float)pct / 100.0f);
-        spook_text_c_(47, (secs_left > total_s - 10) ? "PUT DOWN, LEAVE ROOM" : ((secs_left <= 10) ? "ALMOST DONE" : "STAY OUT OF THE ROOM"));
+        spook_text_c_(47, (secs_left > total_s - 10) ? "PUT DOWN, WALK AWAY" : ((secs_left <= 10) ? "ALMOST DONE" : "STAY AWAY FROM POOM"));
     }
     else
     {
@@ -4554,7 +4558,7 @@ static void spook_draw_sweep_(int state, int pct, const char *listening, int bt,
         }
         if (age > 14U)
         {
-            const char *verdict = clean ? "ROOM IS CLEAN" : "STILL TRANSMITTING";
+            const char *verdict = clean ? "AREA IS CLEAN" : "STILL TRANSMITTING";
             const int16_t w = (int16_t)(strlen(verdict) * 6 - 1);
             /* the verdict stamps down: its box shrinks onto the words */
             const int16_t grow = (age < 18U) ? (int16_t)((18U - age) * 2U) : 0;
@@ -4633,10 +4637,22 @@ static void spook_draw_disturb_(int state, const poom_csi_status_t *st, int8_t a
     }
     if (state == 2)
     {
-        spook_text_c_(14, "NO WI-FI TO WATCH");
-        spook_text_c_(26, "LEAVE ONE PHONE");
-        spook_text_c_(35, "HOTSPOT AT THE EDGE");
-        spook_text_c_(44, "OF THE ROOM");
+        if (s_csi_fail == 2)
+        {
+            /* the radio itself wouldn't start: say so, with the real free memory */
+            spook_text_c_(12, "WI-FI WOULDN'T START");
+            spook_text_c_(22, "NOT ENOUGH FREE");
+            (void)snprintf(buf, sizeof(buf), "MEMORY (%dK FREE).", s_csi_fail_kb);
+            spook_text_c_(31, buf);
+            spook_text_c_(40, "A TRIES AGAIN.");
+        }
+        else
+        {
+            spook_text_c_(12, "NO WI-FI HERE");
+            spook_text_c_(22, "THIS ONE NEEDS WI-FI");
+            spook_text_c_(31, "NEARBY. THE OTHER");
+            spook_text_c_(40, "TOOLS DON'T NEED IT.");
+        }
         return;
     }
     /* which Wi-Fi it's reading, small, in the corner of the graph */
@@ -4735,8 +4751,15 @@ static spook_chans_t s_wifi_ch;
    most usual kind) to 1 around a ring of A to Z, and that is the burst's letter. Ordinary
    traffic then gives every letter about equally often. */
 #define SPOOK_SB_LVLS (17 * 4)   /* per channel: 17 burst sizes x 4 loudness steps */
-static float s_sb_hist[SPOOK_CH_MAX * SPOOK_SB_LVLS];
+static float *s_sb_hist;   /* SPOOK_CH_MAX x SPOOK_SB_LVLS: taken once its radio is running, given back when you leave */
 static float s_sb_hist_total;
+
+static void spook_sb_hist_free_(void)
+{
+    free(s_sb_hist);
+    s_sb_hist = NULL;
+    s_sb_hist_total = 0.0f;
+}
 
 /* A burst's size, 1..16, from the packets that came on top of the channel's normal: each
    doubling is 4 steps (1 packet = 1, 2 = 5, 4 = 9, 8 = 13, 16 or more = 16). 0 = no burst.
@@ -4769,6 +4792,10 @@ static int spook_sb_bin_(int idx, int lvl, int loud)
 static float spook_sb_place_(int idx, int lvl, int loud, int cnt)
 {
     const int nb = cnt * SPOOK_SB_LVLS;
+    if (s_sb_hist == NULL)
+    {
+        return -1.0f;   /* no room for the table: no letters this time */
+    }
     if (s_sb_hist_total <= 0.0f)
     {
         /* first use: a light seed from what calibration heard on each channel (worth about
@@ -4853,6 +4880,11 @@ static void spook_sb_dial_feed_(spook_sb_dec_t *d, int idx, int lvl, int loud, i
     if (lvl > 0)
     {
         const float u = spook_sb_place_(idx, lvl, loud, cnt);
+        if (u < 0.0f)
+        {
+            d->pass_steps = 0;
+            return;
+        }
         int k = (int)(u * 26.0f);
         k = (k < 0) ? 0 : ((k > 25) ? 25 : k);
         spook_sb_dec_add_(d, (char)('A' + k), 0);
@@ -4947,13 +4979,13 @@ static float spook_channels_total_(const spook_chans_t *c)
    and look for one strong, steady rhythm in that band with a Goertzel filter per rate. */
 #define SPOOK_BREATH_N (400)
 #define SPOOK_BREATH_FS (20.0f)
-static float s_breath[SPOOK_BREATH_N];
+static uint8_t s_breath[SPOOK_BREATH_N];   /* the CSI amplitude score is 0..255: a byte each */
 static int s_breath_head;
 static int s_breath_count;
 
 static void spook_breath_push_(float v)
 {
-    s_breath[s_breath_head] = v;
+    s_breath[s_breath_head] = (v <= 0.0f) ? 0U : ((v >= 255.0f) ? 255U : (uint8_t)(v + 0.5f));
     s_breath_head = (s_breath_head + 1) % SPOOK_BREATH_N;
     if (s_breath_count < SPOOK_BREATH_N)
     {
@@ -4977,7 +5009,7 @@ static int spook_breath_bpm_(void)
     float mean = 0.0f;
     for (int i = 0; i < SPOOK_BREATH_N; ++i)
     {
-        mean += s_breath[i];
+        mean += (float)s_breath[i];
     }
     mean /= (float)SPOOK_BREATH_N;
     /* remove the average and the slow drift (a straight line through the window) */
@@ -4985,17 +5017,18 @@ static int spook_breath_bpm_(void)
     for (int i = 0; i < SPOOK_BREATH_N; ++i)
     {
         const float t = (float)i - (float)(SPOOK_BREATH_N - 1) / 2.0f;
-        sxy += t * (s_breath[(s_breath_head + i) % SPOOK_BREATH_N] - mean);
+        sxy += t * ((float)s_breath[(s_breath_head + i) % SPOOK_BREATH_N] - mean);
         sxx += t * t;
     }
     const float slope = (sxx > 0.0f) ? sxy / sxx : 0.0f;
-    static float x[SPOOK_BREATH_N];
+    /* each detrended reading is worked out again as it's needed, so no copy is kept */
+#define SPOOK_BREATH_X(i) ((float)s_breath[(s_breath_head + (i)) % SPOOK_BREATH_N] - mean - \
+                           slope * ((float)(i) - (float)(SPOOK_BREATH_N - 1) / 2.0f))
     float energy = 0.0f;
     for (int i = 0; i < SPOOK_BREATH_N; ++i)
     {
-        const float t = (float)i - (float)(SPOOK_BREATH_N - 1) / 2.0f;
-        x[i] = s_breath[(s_breath_head + i) % SPOOK_BREATH_N] - mean - slope * t;
-        energy += x[i] * x[i];
+        const float xi = SPOOK_BREATH_X(i);
+        energy += xi * xi;
     }
     if (energy < (float)SPOOK_BREATH_N * 0.25f)
     {
@@ -5010,7 +5043,7 @@ static int spook_breath_bpm_(void)
         float s1 = 0.0f, s2 = 0.0f;
         for (int i = 0; i < SPOOK_BREATH_N; ++i)
         {
-            const float s0 = x[i] + coeff * s1 - s2;
+            const float s0 = SPOOK_BREATH_X(i) + coeff * s1 - s2;
             s2 = s1;
             s1 = s0;
         }
@@ -5024,6 +5057,7 @@ static int spook_breath_bpm_(void)
     /* how much of all the wobble is that one rhythm (1.0 = a pure tone) */
     const float share = 2.0f * best / ((float)SPOOK_BREATH_N * energy);
     return (share > 0.35f) ? best_bpm : 0;
+#undef SPOOK_BREATH_X
 }
 
 /* ======================================================================== */
@@ -5265,7 +5299,7 @@ static void spook_draw_rec_graph_(void)
 }
 
 static void spook_draw_stakeout_(int state, int countdown, float belief, int64_t watched_us, bool learning,
-                                 int wifi_state, int cal_pct, int bpm, const char *question)
+                                 int learn_left_s, int wifi_state, int cal_pct, int bpm, const char *question)
 {
     static int last_count = -1;
     static uint32_t count_frame = 0;
@@ -5275,7 +5309,7 @@ static void spook_draw_stakeout_(int state, int countdown, float belief, int64_t
     {
         spook_text_c_(14, "SET POOM DOWN,");
         spook_text_c_(23, "START THE COUNTDOWN");
-        spook_text_c_(32, "AND LEAVE THE ROOM.");
+        spook_text_c_(32, "AND WALK AWAY.");
         spook_text_c_(44, "IT WATCHES ALONE");
         return;
     }
@@ -5310,7 +5344,7 @@ static void spook_draw_stakeout_(int state, int countdown, float belief, int64_t
                 poom_arduboy_draw_pixel((int16_t)(64 + cosf(t) * 18.0f), (int16_t)(28 + sinf(t) * 15.0f), WHITE);
             }
         }
-        spook_text_c_(46, "LEAVE THE ROOM");
+        spook_text_c_(46, "WALK AWAY");
         return;
     }
     last_count = -1;
@@ -5330,7 +5364,7 @@ static void spook_draw_stakeout_(int state, int countdown, float belief, int64_t
     }
     else if (learning)
     {
-        const int left = (int)(60 - (watched_us / 1000000LL));
+        const int left = learn_left_s;
         (void)snprintf(buf, sizeof(buf), "CALIBRATING %d:%02d", (left > 0 ? left : 0) / 60, (left > 0 ? left : 0) % 60);
         spook_text_c_(31, buf);
     }
@@ -5375,14 +5409,6 @@ static void spook_draw_stakeout_(int state, int countdown, float belief, int64_t
     else if (s_human_active)
     {
         (void)snprintf(buf, sizeof(buf), "HUMAN LIKELY");
-    }
-    else if (s_obj_state == 2)
-    {
-        (void)snprintf(buf, sizeof(buf), "OBJECT MOVED!");
-    }
-    else if ((s_obj_state == 1) && (((s_frame / 60U) % 2U) == 1U))
-    {
-        (void)snprintf(buf, sizeof(buf), "OBJECT WATCHED");   /* takes turns with the line above */
     }
     spook_text_c_(41, buf);
 }
@@ -5462,9 +5488,10 @@ static void spook_draw_temp_alarm_(float dev, float temp_c)
     spook_text_c_(52, buf);
 }
 
-/* The title card, one frame of it (f = 0..39): the ghost floats up from below and bobs, its
-   eyes look around, the name types itself in, then a line underlines it. */
-static void spook_draw_splash_(int f)
+/* The title card, one frame of it: the ghost floats up from below and bobs (f counts frames),
+   its eyes look around, the name appears one sound at a time (shown = letters so far), then a
+   line underlines it (line_w pixels). */
+static void spook_draw_splash_(int f, int shown, int16_t line_w)
 {
     poom_arduboy_clear();
     const int16_t gx = 64;
@@ -5489,7 +5516,7 @@ static void spook_draw_splash_(int f)
     poom_arduboy_fill_rect((int16_t)(gx - 2), (int16_t)(gy + 4), 5, 3, BLACK);   /* a little "oo" mouth */
 
     static const char name[] = "POLTERPOOM";
-    const int shown = (f < 10) ? 0 : (((f - 10) / 2 + 1 > 10) ? 10 : (f - 10) / 2 + 1);
+    shown = (shown < 0) ? 0 : ((shown > 10) ? 10 : shown);
     char part[11];
     (void)memcpy(part, name, (size_t)shown);
     part[shown] = '\0';
@@ -5497,10 +5524,9 @@ static void spook_draw_splash_(int f)
     poom_arduboy_set_cursor(4, 38);
     (void)poom_arduboy_print(part);
     poom_arduboy_set_text_size(1);
-    if (f >= 32)
+    if (line_w > 0)
     {
-        const int16_t w = (int16_t)((f - 31) * 15);
-        poom_arduboy_draw_fast_hline(4, 56, (w > 119) ? 119 : w, WHITE);
+        poom_arduboy_draw_fast_hline(4, 56, (line_w > 119) ? 119 : line_w, WHITE);
     }
     poom_arduboy_draw_rect(0, 0, ARDUBOY_WIDTH, ARDUBOY_HEIGHT, WHITE);   /* the 1-pixel frame */
     poom_arduboy_display();
@@ -5520,8 +5546,8 @@ typedef struct
 /* PolterPoom's list: one line per thing to do. card = its how-to card (-1 none). */
 typedef enum
 {
-    LI_HUNT = 0, LI_RESULTS, LI_METER, LI_DISTANCE, LI_SIGNALS, LI_RFSWEEP, LI_FIELD, LI_MOTION,
-    LI_SPIRIT, LI_EVIDENCE, LI_CLOCK, LI_CAL, LI_COUNT
+    LI_HUNT = 0, LI_SPIRIT, LI_MOTION, LI_RESULTS, LI_METER, LI_DISTANCE, LI_SIGNALS, LI_RFSWEEP,
+    LI_FIELD, LI_EVIDENCE, LI_CLOCK, LI_CAL, LI_COUNT
 } spook_item_t;
 typedef struct
 {
@@ -5530,9 +5556,9 @@ typedef struct
     int8_t card;
 } spook_item_def_t;
 static const spook_item_def_t s_items[LI_COUNT] = {
-    {"START HUNT", SCR_STAKEOUT, 0}, {"LAST RESULTS", SCR_STAKEOUT, -1}, {"RF METER", SCR_EMF, 1},
-    {"DISTANCE", SCR_RADAR, 7}, {"SIGNALS", SCR_SIGNALS, 2}, {"RF SWEEP", SCR_RFSWEEP, 8},
-    {"WI-FI FIELD", SCR_DISTURB, 9}, {"MOTION TRAP", SCR_MOTION, 10}, {"SPIRIT BOX", SCR_SPIRIT, 3},
+    {"START HUNT", SCR_STAKEOUT, 0}, {"SPIRIT BOX", SCR_SPIRIT, 3}, {"MOTION TRAP", SCR_MOTION, 10},
+    {"LAST RESULTS", SCR_STAKEOUT, -1}, {"RF METER", SCR_EMF, 1}, {"DISTANCE", SCR_RADAR, 7},
+    {"SIGNALS", SCR_SIGNALS, 2}, {"RF SWEEP", SCR_RFSWEEP, 8}, {"WI-FI FIELD", SCR_DISTURB, 9},
     {"EVIDENCE", SCR_LOG, 4}, {"SET CLOCK", SCR_CLOCK, 5}, {"CALIBRATE", SCR_SWEEP, 6},
 };
 #define SPOOK_TOOL_COUNT ((int)LI_COUNT)
@@ -5556,18 +5582,17 @@ static int spook_item_of_(spook_screen_t scr, bool results)
 
 /* How to use each tool: shown the first time you open it after PolterPoom starts. */
 /* In these, [ draws the A key, ] the B key, | the UP/DOWN key and < the LEFT/RIGHT key. */
-#define SPOOK_HOWTO_CAL (6)   /* the calibrate card, shown before the first calibration */
 static const char *const s_tool_howto[][6] = {
-    {"[ STARTS. SET POOM DOWN AND", "LEAVE THE ROOM. IT LEARNS THE", "ROOM, THEN WATCHES. AN NFC TAG", "UNDER A TOY ON POOM: TRIGGER.", "| MARKS A MOMENT. [ ENDS IT", "AND SHOWS THE RESULTS."},   /* 0 HUNT */
-    {"HOLD IT AND WALK THE ROOM. THE", "NEEDLE RISES WITH NEW RADIO", "SIGNALS; NEAR IS THE CLOSEST", "ONE. CHIP TEMP NEEDS 10", "MINUTES LYING STILL.", NULL},   /* 1 RF METER */
+    {"[ STARTS. SET POOM DOWN AND", "WALK AWAY. IT LEARNS THE", "SPOT, THEN WATCHES ON ITS OWN.", "| MARKS A MOMENT. [ ENDS IT", "AND SHOWS THE RESULTS.", NULL},   /* 0 HUNT */
+    {"HOLD IT AND WALK AROUND. THE", "NEEDLE RISES WITH NEW RADIO", "SIGNALS; NEAR IS THE CLOSEST", "ONE. CHIP TEMP NEEDS 10", "MINUTES LYING STILL.", NULL},   /* 1 RF METER */
     {"LIVE BLUETOOTH, WIFI AND", "ZIGBEE TRAFFIC. AFTER", "CALIBRATING, PHONES AND", "WATCHES ARE IGNORED AND ONLY", "NEW SIGNALS COUNT.", NULL},   /* 2 SIGNALS */
     {"SWEEPS REAL WIFI CHANNELS.", "EACH BREAK-THROUGH IS A VOICE", "AND A LETTER; THE LETTERS", "SPELL THE WORD. A QUIET SWEEP", "ENDS IT. | SPEED", "[ REVERSE / MUTE / PLAY"},   /* 3 SPIRIT BOX */
-    {"ALL IT CAUGHT, WITH TIMES.", "| SCROLLS. [ SAVES IT (.TXT).", "EACH HUNT ALSO SAVES A COLOUR", "GRAPH PICTURE (.PNG) AND EVERY", "READING (.CSV, OPEN IN EXCEL", "OR NUMBERS)."},   /* 4 EVIDENCE */
+    {"ALL IT CAUGHT, WITH TIMES.", "| SCROLLS. IT SAVES ITSELF.", "EACH HUNT ALSO SAVES A COLOUR", "GRAPH PICTURE (.PNG) AND EVERY", "READING (.CSV, OPEN IN EXCEL", "OR NUMBERS)."},   /* 4 EVIDENCE */
     {"UP / DOWN CHANGE THE NUMBER.", "LEFT / RIGHT PICK THE HOUR", "OR THE MINUTES. [ SETS IT.", "THE LOG THEN SHOWS REAL", "TIMES.", NULL},   /* 5 SET CLOCK */
-    {"PRESS [, SET POOM DOWN AND", "LEAVE THE ROOM FOR 3 MINUTES", "IT LEARNS WHAT'S NORMAL, THEN", "ONLY NEW THINGS COUNT.", "TEMPERATURE TAKES 10 MINUTES", "TO WARM UP."},   /* 6 CALIBRATE */
+    {"PRESS [, SET POOM DOWN AND", "WALK AWAY FOR 3 MINUTES.", "IT LEARNS WHAT'S NORMAL, THEN", "ONLY NEW THINGS COUNT.", "TEMPERATURE TAKES 10 MINUTES", "TO WARM UP."},   /* 6 CALIBRATE */
     {"HOW FAR EACH UNEXPLAINED", "BLUETOOTH SIGNAL IS: 1, 3 AND", "10 METRES ARE MARKED. ONE", "ANTENNA CAN'T TELL WHICH WAY,", "ONLY HOW FAR.", NULL},   /* 7 DISTANCE */
-    {"RAW RADIO ENERGY ON 16", "CHANNELS. 10 DB OVER THE ROOM", "IS A SPIKE, AND IT'S LOGGED.", "IT TAKES THE RADIO TO ITSELF", "WHILE IT'S OPEN.", NULL},   /* 8 RF SWEEP */
-    {"WATCHES ONE WI-FI SIGNAL FOR", "THE BENDING A MOVING BODY", "CAUSES. KEEP STILL WHILE IT", "CALIBRATES. POWER OFF? LEAVE", "A PHONE HOTSPOT ON.", NULL},   /* 9 WI-FI FIELD */
+    {"RAW RADIO ENERGY ON 16", "CHANNELS. 10 DB OVER NORMAL", "IS A SPIKE, AND IT'S LOGGED.", "IT TAKES THE RADIO TO ITSELF", "WHILE IT'S OPEN.", NULL},   /* 8 RF SWEEP */
+    {"WATCHES ONE WI-FI SIGNAL FOR", "THE BENDING A MOVING BODY", "CAUSES. [ STARTS: SET POOM", "DOWN, KEEP STILL WHILE IT", "CALIBRATES. WITH NO WI-FI", "AROUND, IT SAYS SO."},   /* 9 WI-FI FIELD */
     {"SET POOM DOWN, PRESS [ TO ARM.", "IF IT'S MOVED OR FEELS A", "VIBRATION, IT ALARMS. YOU", "HAVE 3 SECONDS TO LET GO.", "KNOCKS ARE COUNTED TOO.", NULL},   /* 10 MOTION TRAP */
 };
 
@@ -5622,7 +5647,6 @@ static uint8_t s_slide_from[(ARDUBOY_WIDTH * ARDUBOY_HEIGHT) / 8];
 
 static void spook_slide_compose_(float t, int dir)
 {
-    static uint8_t now_frame[(ARDUBOY_WIDTH * ARDUBOY_HEIGHT) / 8];
     uint8_t *buf = poom_arduboy_get_buffer();
     if (buf == NULL)
     {
@@ -5631,12 +5655,13 @@ static void spook_slide_compose_(float t, int dir)
     t = (t > 1.0f) ? 1.0f : t;
     const float e = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);   /* ease out */
     const int d = (int)((1.0f - e) * (float)ARDUBOY_WIDTH);       /* how far the new screen still has to come */
-    (void)memcpy(now_frame, buf, sizeof(now_frame));
     for (int page = 0; page < ARDUBOY_HEIGHT / 8; ++page)
     {
+        /* one row of the new screen is copied aside at a time (128 bytes, not a whole screen) */
+        uint8_t n[ARDUBOY_WIDTH];
         const uint8_t *o = &s_slide_from[page * ARDUBOY_WIDTH];
-        const uint8_t *n = &now_frame[page * ARDUBOY_WIDTH];
         uint8_t *out = &buf[page * ARDUBOY_WIDTH];
+        (void)memcpy(n, out, sizeof(n));
         for (int x = 0; x < ARDUBOY_WIDTH; ++x)
         {
             if (dir > 0)
@@ -5664,7 +5689,6 @@ static void spook_task_(void *arg)
     spook_screen_t screen = SCR_CLOCK;   /* after the splash: the clock, then the list */
     float emf = 0.0f;              /* 0..5 meter value, smoothed */
     int lamps = 0;
-    int led_level = 0;
     float led_strength = 0.0f;      /* 0..1, smoothed: drives how many LEDs and how bright */
     int sb_dir = 0;                 /* 0 forward, 1 reverse, 2 muted */
     int sb_speed = 1;               /* index into s_sweep_ms: 100 ms a step (the P-SB7 range is 50-350 ms) */
@@ -5759,7 +5783,6 @@ static void spook_task_(void *arg)
     int64_t chirp_next_us = 0, chirp_glow_until_us = 0;
     bool stake_no_wifi = false;
     int64_t countdown_end_us = 0, watch_start_us = 0, learn_end_us = 0;
-    int last_count_shown = -1;
     /* the presence engine: evidence adds up in log-odds and slowly fades back to "nobody" */
     const float prior_l = -3.0f;
     float belief_l = prior_l;
@@ -5776,11 +5799,6 @@ static void spook_task_(void *arg)
     /* questions and random happenings */
     int question = -1;
     int64_t question_until_us = 0, next_question_us = 0;
-    int64_t creep_start_us = 0;
-    int creep_led = -1;
-    int64_t next_random_us = 0;
-    int random_step = 0, random_kind = -1;
-    int64_t random_next_note_us = 0;
     /* breathing */
     int breath_bpm = 0, breath_hits = 0, breath_last = 0;
     int64_t breath_log_ready_us = 0;
@@ -5824,10 +5842,12 @@ static void spook_task_(void *arg)
     /* the SD card first: starting it needs memory that Bluetooth and Wi-Fi use up once they run,
        so it's mounted now and stays mounted for every hunt */
     sd_card_begin();
-    if (!sd_card_is_mounted())
+    const bool sd_was_mounted = sd_card_is_mounted();   /* if PolterPoom mounts it, it unmounts it on the way out */
+    if (!sd_was_mounted)
     {
         (void)sd_card_mount();
     }
+    s_heap_open_kb = (int)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024U);
 
     s_sweeping = false;
     s_baseline_set = false;
@@ -5855,26 +5875,48 @@ static void spook_task_(void *arg)
         clk_m = (int)((c / 60) % 60);
     }
     s_log_count = 0;
+    s_case_path[0] = '\0';
+    s_case_retry_us = 0;
     ESP_LOGI(SPOOK_TAG, "hunt started (imu %s)", imu_ok ? "ok" : "missing");
 
-    /* a little opening sting under the title card: three falling notes */
-    for (int f = 0; f < 40; ++f)
+    /* the opening theme, sung with the title card: POL - TER - POOM as the name appears, one
+       sound per syllable, then ding - ding - ding as the line draws under it. The buzzer holds
+       each note for its full length, so the card is drawn first and the note heard with it. */
     {
-        if (f == 10)
+        static const struct
         {
-            spook_tone_(660U, 90U);
-        }
-        else if (f == 13)
+            int8_t shown;       /* letters of POLTERPOOM showing (-1: keep) */
+            int16_t line_w;     /* underline width (-1: keep) */
+            uint16_t hz, ms;    /* the note (0 = no note) */
+            uint8_t hold;       /* frames to hold after it */
+        } theme[] = {
+            {0, 0, 0U, 0U, 12U},           /* the ghost rises */
+            {3, -1, 660U, 230U, 3U},       /* POL */
+            {6, -1, 523U, 230U, 3U},       /* TER */
+            {10, -1, 392U, 480U, 6U},      /* POOM */
+            {-1, 40, 988U, 110U, 3U},      /* ding */
+            {-1, 80, 988U, 110U, 3U},      /* ding */
+            {-1, 119, 1319U, 180U, 14U},   /* ding */
+        };
+        int f = 0, shown = 0;
+        int16_t line_w = 0;
+        for (size_t i = 0; i < sizeof(theme) / sizeof(theme[0]); ++i)
         {
-            spook_tone_(523U, 90U);
+            shown = (theme[i].shown >= 0) ? theme[i].shown : shown;
+            line_w = (theme[i].line_w >= 0) ? theme[i].line_w : line_w;
+            if (theme[i].hz != 0U)
+            {
+                s_frame = (uint32_t)f;
+                spook_draw_splash_(f++, shown, line_w);
+                spook_tone_(theme[i].hz, theme[i].ms);
+            }
+            for (int k = 0; k < (int)theme[i].hold; ++k)
+            {
+                s_frame = (uint32_t)f;
+                spook_draw_splash_(f++, shown, line_w);
+                vTaskDelay(pdMS_TO_TICKS(SPOOK_TICK_MS));
+            }
         }
-        else if (f == 16)
-        {
-            spook_tone_(392U, 240U);
-        }
-        s_frame = (uint32_t)f;
-        spook_draw_splash_(f);
-        vTaskDelay(pdMS_TO_TICKS(SPOOK_TICK_MS));
     }
     (void)spook_radio_start_(RADIO_BLE);
     phase_end_us = esp_timer_get_time() + SPOOK_PHASE_BLE_US;
@@ -5970,7 +6012,19 @@ static void spook_task_(void *arg)
                 }
                 break;                    /* B in the menu leaves PolterPoom */
             }
-            /* B in a tool goes back to the menu (a calibration carries on, but won't open a tool) */
+            /* B in a tool goes back to the menu. A calibration stops: nothing calibrates in the
+               background, so the room is learned only while you're on that screen. */
+            if (sweep_state == 1)
+            {
+                if (stake_state == 0)
+                {
+                    portENTER_CRITICAL(&s_lock);
+                    s_sweeping = false;
+                    portEXIT_CRITICAL(&s_lock);
+                }
+                sweep_state = 0;
+                spook_tone_(0U, 0U);
+            }
             cal_for = -1;
             cal_done = false;
             (void)memcpy(s_slide_from, poom_arduboy_get_buffer(), sizeof(s_slide_from));
@@ -6019,16 +6073,18 @@ static void spook_task_(void *arg)
                 else if (((menu_sel == LI_METER) || (menu_sel == LI_SIGNALS) || (menu_sel == LI_RFSWEEP) ||
                           (menu_sel == LI_SPIRIT)) && !s_baseline_set && (stake_state == 0))
                 {
-                    /* this tool needs to know the room first: it calibrates by itself, for one minute */
+                    /* this tool needs to know the room first: its screen says what to do, and A
+                       starts a one-minute calibration. Nothing calibrates until you press A. */
                     cal_for = menu_sel;
                     cal_done = false;
+                    cal_quick = true;
                     screen = SCR_SWEEP;
                     howto_tool = -1;
-                    if (sweep_state != 1)
-                    {
-                        cal_quick = true;
-                        sweep_request = true;
-                    }
+                    sweep_state = 0;
+                }
+                else if ((menu_sel == LI_FIELD) && (stake_state == 0))
+                {
+                    howto_tool = 9;   /* the Wi-Fi field's card every time: A starts its calibration */
                 }
                 spook_tone_(1400U, 20U);
                 if ((menu_sel == LI_RESULTS) && !have_results)
@@ -6107,7 +6163,7 @@ static void spook_task_(void *arg)
                 spook_tone_(1400U, 20U);
             }
             updown = 0;
-            if (nav != 0)
+            if ((nav != 0) && !((howto_tool == 9) && (stake_state == 0)))   /* the field's card waits for A */
             {
                 howto_tool = -1;
                 howto_then_cal = false;
@@ -6191,13 +6247,14 @@ static void spook_task_(void *arg)
                     }
                 }
             }
+            else if ((screen == SCR_SPIRIT) && s_sb_gave_up)
+            {
+                s_sb_gave_up = false;   /* RETRY: five more tries */
+                s_sb_fails = 0;
+            }
             else if (screen == SCR_SPIRIT)
             {
                 sb_dir = (sb_dir + 1) % 3;   /* forward -> reverse -> mute */
-            }
-            else if (screen == SCR_LOG)
-            {
-                spook_save_log_();
             }
             else if (screen == SCR_CLOCK)
             {
@@ -6230,7 +6287,8 @@ static void spook_task_(void *arg)
             }
             else if ((screen == SCR_SWEEP) && (sweep_state != 1))
             {
-                cal_quick = false;   /* START / REDO: the full three minutes */
+                /* START / REDO: a tool's one minute, or CALIBRATE's full three */
+                cal_quick = (cal_for >= 0) && (cal_for != LI_CAL);
                 sweep_request = true;
             }
             else if (screen == SCR_DISTURB)
@@ -6333,7 +6391,8 @@ static void spook_task_(void *arg)
             hunt_radio_phase = false;
         }
         const bool hunt_field = (stake_state >= 1) && !stake_no_wifi && !hunt_radio_phase;
-        const bool want_csi = hunt_field || ((screen == SCR_DISTURB) && !in_menu && !((stake_state == 3) && hunt_radio_phase));
+        const bool want_csi = hunt_field || ((screen == SCR_DISTURB) && !in_menu && (howto_tool < 0) &&
+                                             !((stake_state == 3) && hunt_radio_phase));
         if (want_csi)
         {
             /* the disturbance detector needs the Wi-Fi radio to itself */
@@ -6424,11 +6483,40 @@ static void spook_task_(void *arg)
         }
         else if ((screen == SCR_SPIRIT) && !in_menu)
         {
-            if ((s_radio != RADIO_WIFI) || !sb_radio)
+            static int64_t sb_retry_us = 0;
+            if (((s_radio != RADIO_WIFI) || !sb_radio) && (now >= sb_retry_us) && !s_sb_gave_up)
             {
+                sb_retry_us = now + 1000000LL;   /* if it won't start, try again in a second */
                 spook_radio_stop_();
                 dist_state = 0;
+                if (s_sb_fails > 0)
+                {
+                    /* the last try failed: clear out anything half-started before the next */
+                    (void)poom_scanner_core_stop();
+                    (void)poom_wifi_ctrl_deinit();
+                    (void)poom_wifi_scanner_clear_ap_records();
+                    vTaskDelay(pdMS_TO_TICKS(250));
+                }
                 sb_radio = spook_radio_start_(RADIO_WIFI);
+                if (sb_radio)
+                {
+                    s_sb_fails = 0;
+                    if (s_sb_hist == NULL)
+                    {
+                        /* the letter table comes after the radio, so the radio gets first pick of memory */
+                        s_sb_hist = (float *)calloc((size_t)SPOOK_CH_MAX * SPOOK_SB_LVLS, sizeof(float));
+                        s_sb_hist_total = 0.0f;
+                    }
+                }
+                else if (++s_sb_fails >= SPOOK_SB_MAX_TRIES)
+                {
+                    /* about 5 seconds of trying: stop and say so, rather than sit on STARTING */
+                    s_sb_gave_up = true;
+                    s_sb_fail_kb = (int)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024U);
+                    s_sb_fail_code = (int)s_radio_last_err;
+                    (void)poom_scanner_core_stop();
+                    (void)poom_wifi_ctrl_deinit();
+                }
                 spook_sb_lp_seed_();
                 sb_idx = 0;
                 spook_sb_dec_reset_(&sbd);
@@ -6483,6 +6571,9 @@ static void spook_task_(void *arg)
         }
         else
         {
+            s_sb_fails = 0;          /* a fresh start next time the spirit box opens */
+            s_sb_gave_up = false;
+            spook_sb_hist_free_();   /* its letter table goes back the moment you leave */
             if (sb_radio)
             {
                 /* left the spirit box: hand the radio back to the round */
@@ -6619,8 +6710,6 @@ static void spook_task_(void *arg)
             emf = 0.0f;
             cal_done = (cal_for >= 0) && (screen == SCR_SWEEP) && !in_menu;   /* ALL SET: pick POOM up */
             temp_base = temp_fast;   /* the room's temperature right now is "normal" */
-            s_case_temp_base = temp_base;
-            s_case_temp_ok = temp_ok;
             spook_cal_done_sound_();
         }
 
@@ -6629,23 +6718,15 @@ static void spook_task_(void *arg)
         {
             stake_state = 2;
             countdown_end_us = now + SPOOK_COUNTDOWN_US;
-            last_count_shown = -1;
         }
         if (stake_state == 2)
         {
-            const int remaining = (int)((countdown_end_us - now + 999999LL) / 1000000LL);
-            if ((remaining != last_count_shown) && (remaining > 0))
-            {
-                last_count_shown = remaining;
-                spook_tone_((remaining <= 3) ? 1320U : 990U, 70U);   /* one tick a second, higher at the end */
-            }
             if (now >= countdown_end_us)
             {
                 /* the watch begins: everything already here becomes part of the room */
                 stake_state = 3;
                 watch_start_us = now;
                 spook_hunt_open_();
-                spook_obj_start_();   /* a trigger object on the NFC spot? watch it */
                 s_button_us = now;
                 learn_end_us = now + SPOOK_CAL_US + 20000000LL;   /* a radio round, then the field's own calibration */
                 hunt_radio_phase = false;
@@ -7145,65 +7226,6 @@ static void spook_task_(void *arg)
             question = -1;
         }
 
-        /* random happenings: more often the more the engine believes */
-        /* Random happenings are switched off: PolterPoom only reacts to what its sensors really
-           pick up, so nothing it does can be mistaken for a detection. */
-        if (false && (random_kind < 0) && (stake_state != 2) && !alarm && !trap_tripped)
-        {
-            if (next_random_us == 0)
-            {
-                next_random_us = now + 20000000LL;
-            }
-            else if ((now >= next_random_us) && (belief < 0.25f))
-            {
-                next_random_us = now + 2000000LL;   /* nothing going on: nothing happens */
-            }
-            else if (now >= next_random_us)
-            {
-                const float per_sec = belief * 0.25f;
-                const float u = ((float)(esp_random() % 10000U) + 1.0f) / 10001.0f;
-                next_random_us = now + (int64_t)((-logf(u) / per_sec) * 1000000.0f);
-                random_kind = (int)(esp_random() % 5U);
-                random_step = 0;
-                random_next_note_us = now;
-            }
-        }
-        if ((random_kind >= 0) && (now >= random_next_note_us))
-        {
-            switch (random_kind)
-            {
-                case 0:   /* two slow knocks */
-                    spook_tone_((random_step == 0) ? 98U : 92U, 70U);
-                    random_next_note_us = now + 380000LL;
-                    break;
-                case 1:   /* a whisper: soft high hiss chirps */
-                    spook_tone_(2600U + (esp_random() % 2200U), 12U);
-                    random_next_note_us = now + 55000LL;
-                    break;
-                case 2:   /* a little giggle, falling */
-                    spook_tone_(1900U - (uint32_t)random_step * 210U + (esp_random() % 60U), 55U);
-                    random_next_note_us = now + 85000LL;
-                    break;
-                case 3:   /* a ghost light: one LED glows and fades */
-                    creep_led = (int)(esp_random() % (uint32_t)PIN_NUM_LEDS);
-                    creep_start_us = now;
-                    break;
-                default:  /* a word through the spirit box, unprompted */
-                    spook_vocab_(0, word, sizeof(word));
-                    word_until_us = now + (int64_t)SPOOK_WORD_SHOW_MS * 1000LL;
-                    word_ready_us = now + (int64_t)SPOOK_WORD_COOLDOWN_MS * 1000LL;
-                    spook_log_(EV_WORD, word);
-                    spook_tone_(300U + (esp_random() % 200U), 180U);
-                    break;
-            }
-            random_step++;
-            static const int steps[5] = {2, 9, 5, 1, 1};
-            if (random_step >= steps[random_kind])
-            {
-                random_kind = -1;
-            }
-        }
-
         /* ---- spirit box: the letters received say what they spell ---- */
         if ((frame % 10U) == 0U)
         {
@@ -7349,27 +7371,6 @@ static void spook_task_(void *arg)
             if (stake_state != 3)
             {
                 s_human_active = false;
-            }
-        }
-
-        /* ---- the trigger object (NFC) ---- */
-        if (s_obj_event != 0)
-        {
-            const int ev = s_obj_event;
-            s_obj_event = 0;
-            if ((ev == 1) && (stake_state == 3))
-            {
-                spook_log_(EV_NOTE, "OBJECT SET");
-                spook_tone_(1046U, 40U);
-            }
-            else if ((ev == 2) && (stake_state == 3))
-            {
-                spook_log_(EV_OBJECT, "OBJECT MOVED");   /* its own orange glow and thud */
-                s_confirm_boost += 3.0f;                  /* hard physical evidence: a big push */
-            }
-            else if ((ev == 3) && (stake_state == 3))
-            {
-                spook_log_(EV_NOTE, "OBJECT BACK");
             }
         }
 
@@ -7555,24 +7556,33 @@ static void spook_task_(void *arg)
         }
         strength = (strength < 0.0f) ? 0.0f : ((strength > 1.0f) ? 1.0f : strength);
         led_strength = (strength > led_strength) ? spook_ease_(led_strength, strength, 0.5f) : spook_ease_(led_strength, strength, 0.06f);
-        int target_led = (led_strength < 0.04f) ? 0 : (int)(led_strength * (float)PIN_NUM_LEDS + 0.999f);
-        if ((stake_state == 3) && (target_led == 0))
+        /* ---- countdowns: a hunt's start, the motion trap arming, calibrating, a hunt learning the room ---- */
+        int64_t cd_left_us = -1;
+        if (stake_state == 2)
         {
-            target_led = 1;   /* on watch: one dim light so you can see it's working */
+            cd_left_us = countdown_end_us - now;
         }
-        target_led = (target_led > PIN_NUM_LEDS) ? PIN_NUM_LEDS : target_led;
-        /* move one LED at a time so the lights climb and fall smoothly, never strobe */
-        if (target_led > led_level)
+        else if (trap_armed && !trap_tripped && (now < trap_arm_at_us))
         {
-            led_level++;
+            cd_left_us = trap_arm_at_us - now;
         }
-        else if ((target_led < led_level) && ((frame % 3U) == 0U))
+        else if (sweep_state == 1)
         {
-            led_level--;
+            cd_left_us = sweep_end_us - now;
         }
-        (void)led_level;
-        (void)creep_led;
-        (void)creep_start_us;
+        else if ((stake_state == 3) && (now < learn_end_us))
+        {
+            cd_left_us = learn_end_us - now;
+        }
+        if (cd_left_us > 0)
+        {
+            spook_countdown_beep_((int)((cd_left_us + 999999LL) / 1000000LL));
+        }
+        else
+        {
+            s_cd_shown = -1;
+        }
+
         /* ---- the lights: one scene at a time, most important first ---- */
         {
             const float tsec = (float)((now - s_start_us) / 1000LL) / 1000.0f;
@@ -7639,8 +7649,8 @@ static void spook_task_(void *arg)
             {
                 /* the tool you're on breathes in its own colour */
                 static const float tool_col[LI_COUNT][3] = {
-                    {0.0f, 1.0f, 0.3f}, {1.0f, 0.55f, 0.0f}, {1.0f, 0.7f, 0.0f}, {1.0f, 0.7f, 0.0f}, {0.0f, 0.85f, 1.0f}, {0.0f, 0.85f, 1.0f},
-                    {1.0f, 1.0f, 1.0f}, {1.0f, 0.35f, 0.0f}, {0.65f, 0.0f, 1.0f}, {1.0f, 0.75f, 0.0f}, {0.8f, 0.8f, 1.0f}, {0.0f, 0.85f, 1.0f}};
+                    {0.0f, 1.0f, 0.3f}, {0.65f, 0.0f, 1.0f}, {1.0f, 0.35f, 0.0f}, {1.0f, 0.55f, 0.0f}, {1.0f, 0.7f, 0.0f}, {1.0f, 0.7f, 0.0f},
+                    {0.0f, 0.85f, 1.0f}, {0.0f, 0.85f, 1.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 0.75f, 0.0f}, {0.8f, 0.8f, 1.0f}, {0.0f, 0.85f, 1.0f}};
                 const int t = (menu_sel >= 0) && (menu_sel < LI_COUNT) ? menu_sel : 0;
                 spook_lights_glow_(mid, 2.2f, tool_col[t][0], tool_col[t][1], tool_col[t][2], 0.22f + 0.13f * sinf(tsec * 1.5f));
             }
@@ -7725,6 +7735,10 @@ static void spook_task_(void *arg)
             {
                 spook_lights_draw_ripples_(now);
             }
+            if ((cd_left_us > 0) && !alarm && ((cd_left_us % 1000000LL) < 500000LL))
+            {
+                spook_lights_clear_();   /* a countdown: on for the first half of each second, off for the rest */
+            }
             spook_lights_show_(boost);
         }
 
@@ -7785,23 +7799,9 @@ static void spook_task_(void *arg)
                 const int w = (stake_state == 3) ? (int)((now - watch_start_us) / 1000000LL) : 0;
                 (void)snprintf(status, sizeof(status), "HUNTING %d:%02d", w / 60, w % 60);
             }
-            else if (sweep_state == 1)
-            {
-                const int left = (int)((sweep_end_us - now + 999999LL) / 1000000LL);
-                (void)snprintf(status, sizeof(status), "CAL %d:%02d", (left > 0 ? left : 0) / 60, (left > 0 ? left : 0) % 60);
-            }
             else
             {
-                if (s_temp_state == 0)
-                {
-                    /* the cold-spot alarm can't work until the chip thermometer has warmed up */
-                    const int mins = (int)((s_temp_settle_end_us - now) / 60000000LL) + 1;
-                    (void)snprintf(status, sizeof(status), "%s  TEMP %dM", s_baseline_set ? "READY" : "NOT CAL", mins);
-                }
-                else
-                {
-                    (void)snprintf(status, sizeof(status), "%s", s_baseline_set ? "READY" : "NOT CAL");
-                }
+                status[0] = '\0';   /* nothing calibrates on the list, so nothing to say here */
             }
             if (now < s_saved_until_us)
             {
@@ -7814,7 +7814,8 @@ static void spook_task_(void *arg)
         {
         spook_header_((howto_tool >= 0) ? s_tool_howto_title_[howto_tool] : (((recover_cnt > 0) && (screen == SCR_CLOCK)) ? "HUNT SAVED" :
                        ((screen == SCR_SWEEP) && cal_done) ? "CALIBRATED" :
-                       ((screen == SCR_SWEEP) && (sweep_state == 1)) ? "CALIBRATING" : titles[screen]));
+                       ((screen == SCR_SWEEP) && (sweep_state == 1)) ? "CALIBRATING" :
+                       ((screen == SCR_SWEEP) && (cal_for >= 0) && (cal_for != LI_CAL)) ? s_items[cal_for].name : titles[screen]));
         if ((howto_tool < 0) && (screen == SCR_STAKEOUT) && showing_results)
         {
             static const char *const pg[3] = {"1/3", "2/3", "3/3"};
@@ -7823,7 +7824,7 @@ static void spook_task_(void *arg)
         if (howto_tool >= 0)
         {
             spook_draw_howto_(howto_tool);
-            spook_controls_(NULL, "GOT IT", "BACK");
+            spook_controls_(NULL, ((howto_tool == 9) && (stake_state == 0)) ? "START" : "GOT IT", "BACK");
         }
         else switch (screen)
         {
@@ -7852,6 +7853,7 @@ static void spook_task_(void *arg)
                 else
                 {
                     spook_draw_stakeout_(stake_state, remaining, shown, now - watch_start_us, now < learn_end_us,
+                                         (int)((learn_end_us - now + 999999LL) / 1000000LL),
                                          (s_radio == RADIO_CSI) ? 1 : 0, csi_st.calibrated ? 100 : (int)csi_st.calibration,
                                          breath_bpm, (question >= 0) ? s_questions[question] : NULL);
                     spook_controls_((stake_state == 3) ? "MARK" : NULL, (stake_state == 0) ? "START" : ((stake_state == 3) ? "END HUNT" : "CANCEL"), "BACK");
@@ -7865,7 +7867,14 @@ static void spook_task_(void *arg)
             case SCR_SPIRIT:
                 spook_draw_spirit_(sb_ch, sb_idx, wifi_count_for_draw, s_sweep_ms[sb_speed], sb_dir, sb_trace, sb_trace_head, word, sb_radio,
                                    sbd.let, sb_odds);
-                spook_controls_("SPEED", (sb_dir == 0) ? "REVERSE" : ((sb_dir == 1) ? "MUTE" : "PLAY"), "BACK");
+                if (s_sb_gave_up && !sb_radio)
+                {
+                    spook_controls_(NULL, "RETRY", "BACK");
+                }
+                else
+                {
+                    spook_controls_("SPEED", (sb_dir == 0) ? "REVERSE" : ((sb_dir == 1) ? "MUTE" : "PLAY"), "BACK");
+                }
                 break;
             case SCR_RADAR:
                 spook_draw_radar_(devs, n, sweep, nearest);
@@ -7889,7 +7898,8 @@ static void spook_task_(void *arg)
                 {
                     spook_draw_sweep_(sweep_state, pct, (s_radio == RADIO_BLE) ? "BT" : (s_radio == RADIO_WIFI) ? "WIFI" : "ZIG",
                                       sweep_bt, wifi_base, zb_base, secs_left < 0 ? 0 : secs_left,
-                                      (int)((sweep_end_us - sweep_start_us) / 1000000LL));
+                                      (int)((sweep_end_us - sweep_start_us) / 1000000LL),
+                                      (cal_for >= 0) && (cal_for != LI_CAL));
                     spook_controls_(NULL, (sweep_state == 0) ? "START" : ((sweep_state == 1) ? NULL : "REDO"), "BACK");
                 }
                 break;
@@ -7940,18 +7950,7 @@ static void spook_task_(void *arg)
             case SCR_LOG:
             default:
                 spook_draw_log_(log_scroll);
-                if (now < s_saved_until_us)
-                {
-                    poom_arduboy_fill_rect(30, 17, 68, 30, BLACK);
-                    poom_arduboy_draw_rect(30, 17, 68, 30, WHITE);
-                    spook_ghost_(46, 22, (strncmp(s_saved_msg, "SAVED", 5) == 0) ? GHOST_HAPPY : GHOST_SPOOKED, s_frame);
-                    spook_text_(59, 28, (strncmp(s_saved_msg, "SAVED", 5) == 0) ? "SAVED" : "OOPS");
-                    spook_footer_(s_saved_msg);
-                }
-                else
-                {
-                    spook_controls_((s_log_count > 5) ? "SCROLL" : NULL, "SAVE", "BACK");
-                }
+                spook_controls_((s_log_count > 5) ? "SCROLL" : NULL, NULL, "BACK");
                 break;
         }
         }
@@ -7971,11 +7970,15 @@ static void spook_task_(void *arg)
         vTaskDelay(pdMS_TO_TICKS(SPOOK_TICK_MS));
     }
 
-    /* ---- teardown ---- */
+    /* ---- teardown: every radio off, every buffer back, the SD card as it was found ---- */
     spook_radio_stop_();
+    spook_sb_hist_free_();
+    if (!sd_was_mounted && sd_card_is_mounted())
+    {
+        (void)sd_card_unmount();
+    }
     spook_tone_(0U, 0U);
     buzzer_set_volume(100U);
-    spook_obj_stop_(true);
     spook_leds_end_();
     if (s_buttons_subscribed)
     {

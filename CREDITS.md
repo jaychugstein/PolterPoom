@@ -13,13 +13,8 @@ firmware; none of their code is copied into PolterPoom's files.
 | [POOM firmware](https://github.com/The-POOM/the_poom): board, button driver, buzzer, I2C, SD card and WS2812 LED drivers | THE POOM | MIT | buttons, sounds, the motion chip, saving hunts, the lights |
 | POOM modules `poom_ble_scan`, `poom_wifi_scanner`, `poom_wifi_csi`, `poom_imu_stream`, `poom_led_rainbow`, `poom_sbus` | THE POOM | MIT | Bluetooth and Wi-Fi scanning, the Wi-Fi field, motion and knocks, handing the lights back |
 | POOM modules `poom_scanner_core`, `poom_wifi_ctrl`, `poom_arduboy_display` | THE POOM | part of the POOM firmware (these files carry no licence line of their own) | radio scheduling, Wi-Fi control, drawing the screen |
-| [POOM NFC](https://github.com/The-POOM/poom_nfc) (`poom_nfc`) | THE POOM | GPL-3.0-or-later | watching the NFC trigger object |
 | CSI motion model inside `poom_wifi_csi`, adapted by THE POOM from [ESP32 Marauder](https://github.com/justcallmekoko/ESP32Marauder) | JustCallMeKoko | MIT | the Wi-Fi field movement score |
 | [ESP-IDF](https://github.com/espressif/esp-idf) (with FreeRTOS) | Espressif Systems | Apache-2.0 (FreeRTOS: MIT) | the framework the whole firmware runs on, including the IEEE 802.15.4 (Zigbee) radio's energy detect |
-
-**A note on the NFC part.** `poom_nfc` is GPL-3.0-or-later. PolterPoom's own source is MIT,
-which is compatible, but a POOM firmware built with the NFC part is shared under the GPL's terms,
-as the POOM firmware already is.
 
 The screen code follows the drawing style of the [Arduboy2](https://github.com/MLXXXp/Arduboy2)
 library (BSD-3-Clause), through the POOM's own Arduboy2-style display module. The button labels
@@ -36,7 +31,7 @@ No code was copied from these. Their ideas were worked out again from scratch fo
 | PNG pictures, written from the published specifications: [PNG](https://www.w3.org/TR/png/) (W3C / ISO 15948), zlib and deflate ([RFC 1950](https://www.rfc-editor.org/rfc/rfc1950) and [RFC 1951](https://www.rfc-editor.org/rfc/rfc1951)), CRC-32 and Adler-32 | W3C, IETF | `hunt_N.png` |
 | Tap detection and the temperature sensor in the [LSM6DS3TR-C](https://www.st.com/en/mems-and-sensors/lsm6ds3tr-c.html) motion chip, from its datasheet | STMicroelectronics | knocks, cold and hot spots |
 | Edit distance (Levenshtein, 1965), for reading the nearest word | Vladimir Levenshtein | the spirit box's "?" words |
-| Trigger objects, sweep speeds (50 to 350 ms a step), temperature alert levels, leaving the room while a device watches, flagging a moment, graphing logger output | common ghost-hunting practice and the published specs of the gear named below | the hunt, the spirit box, the temperature alarm, MARK, the results |
+| Sweep speeds (50 to 350 ms a step), temperature alert levels, walking away while the device watches, flagging a moment, graphing logger output | common ghost-hunting practice and the published specs of the gear named below | the hunt, the spirit box, the temperature alarm, MARK, the results |
 
 ## The spirit box's words
 

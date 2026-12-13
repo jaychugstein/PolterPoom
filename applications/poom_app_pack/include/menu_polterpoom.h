@@ -13,7 +13,7 @@ extern "C" {
  *        distance scope, signals, RF sweep, Wi-Fi field (CSI), motion trap, spirit box and evidence log.
  *
  * The readings come from the POOM's radios (Bluetooth LE, Wi-Fi, Zigbee energy), the Wi-Fi CSI field,
- * the on-board IMU (motion, knocks and chip temperature) and the NFC reader (trigger tags). Hunts are saved to the
+ * the on-board IMU (motion, knocks and chip temperature). Hunts are saved to the
  * SD card. It is entertainment, not a detector of anything paranormal.
  */
 void menu_polterpoom_show(void);
