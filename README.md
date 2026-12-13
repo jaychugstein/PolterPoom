@@ -16,10 +16,10 @@ is ever random, and the guide explains exactly where each reading comes from.
 | --- | --- |
 | **START HUNT** | The all-in-one. An unattended hunt: it learns the empty room, then watches with every sense at once. It runs a presence engine, asks questions, raises an alarm and writes a full report. Ends by itself after 4 hours. |
 | **SPIRIT BOX** | A real sweep across every 2.4 and 5 GHz Wi-Fi channel at P-SB7 speeds. Each break-through is a voice fragment and a letter; the letters spell words. |
-| **MOTION TRAP** | A seismograph, and a trap that trips if POOM is moved or feels a vibration. |
+| **MOTION TRAP** | A seismograph, and a trap that trips if POOM is moved or feels a vibration. Every motion reading is checked, about 100 a second. |
 | **LAST RESULTS** | The summary, the seismograph-style graph and every event of the last hunt. |
-| **RF METER** | A needle and five lamps for new radio activity, plus the nearest presence and the chip temperature. |
-| **DISTANCE** | How far each unexplained Bluetooth signal is (1, 3 and 10 m marked). |
+| **RF METER** | A needle and five lamps for new radio activity, plus how far the nearest presence is and the chip temperature. |
+| **DISTANCE** | How far each unexplained Bluetooth signal is, shown as the range it's most likely in (like 1-3 m). |
 | **SIGNALS** | Live Bluetooth, Wi-Fi and Zigbee traffic. |
 | **RF SWEEP** | Raw radio energy across the 2.4 GHz band, with spikes logged. |
 | **WI-FI FIELD** | Movement and breathing rhythms in the Wi-Fi field (CSI), RuvSense-style. |

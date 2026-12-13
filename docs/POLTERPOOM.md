@@ -18,7 +18,8 @@ PolterPoom is built to sit at 0 and do nothing until something unexplained happe
   when you open it, and A starts its calibration. `CALIBRATE` on the list does the full version:
   for three full minutes (a countdown shows on screen) it listens to Bluetooth,
   Wi-Fi and Zigbee and learns the room: every device already there, how busy every Wi-Fi and
-  Zigbee channel normally is, and how much the spot shakes on its own (fridges, fans, a road),
+  Zigbee channel normally is (the busiest each channel gets more than once, so one burst while it
+  listens can't spoil it), and how much the spot shakes on its own (fridges, fans, a road),
   so only movement beyond that counts. Three minutes is long enough to hear the gear that only
   wakes now and then (phones syncing, cameras uploading, smart plugs and bulbs checking in), so it
   becomes part of the room. `CALIBRATE` in the list runs it again (A = START, then REDO).
@@ -335,14 +336,14 @@ The first time you open each one, a short how-to card explains it (A = GOT IT).
 | --- | --- | --- |
 | `CALIBRATE` | Listens to every radio for three full minutes and learns the empty room. | START / REDO |
 | `START HUNT` | Countdown, leave the room, unattended watch with the presence engine, questions and the alarm. UP / DOWN mark a moment while it watches. | START, END HUNT; silences the alarm |
-| `RF METER` | A needle and five lamps for **radio** signals: new Bluetooth, Wi-Fi and Zigbee activity and radio energy spikes. It does not read the mains-frequency magnetic fields a K-II or Mel-Meter reads; the POOM has no magnetic sensor. Also shows the chip temperature (`WARM 8M` while settling, `HELD` while paused) and how many presences are near. | ZERO (re-zero the meter) |
+| `RF METER` | A needle and five lamps for **radio** signals: new Bluetooth, Wi-Fi and Zigbee activity and radio energy spikes. It does not read the mains-frequency magnetic fields a K-II or Mel-Meter reads; the POOM has no magnetic sensor. Also shows the chip temperature (`WARM 8M` while settling, `HELD` while paused) and how far the nearest presence is (`NEAR 1-3M`). | ZERO (re-zero the meter) |
 | `SPIRIT BOX` | POOM's own Wi-Fi radio is the receiver (no add-on needed). The frequency scrolls as it sweeps every 2.4 and 5 GHz channel, with a click per step; when a transmission breaks through you hear a voice fragment (higher for a bigger burst) and see a letter, and the letters spell the word (see below). Nothing is picked at random. While a word shows, the top right says how often noise would do as well (`1 IN 24K`). UP / DOWN: sweep speed, 50-350 ms a step (the P-SB7's speeds), starting at 100 ms. | REVERSE, MUTE, PLAY in turn |
-| `DISTANCE` | A range scope. Each unexplained Bluetooth presence sits on its own lane at its estimated distance (1 m, 3 m and 10 m marked); a ping travels out from the POOM and lights each one as it passes. A wobbly signal is drawn smeared, because its distance is less certain. It shows how far, not which way: one antenna can't tell direction. | - |
+| `DISTANCE` | A range scope. Each unexplained Bluetooth presence sits on its own lane at its estimated distance (1 m, 3 m and 10 m marked), with a line through it showing the range it's most likely in; the top right shows the nearest one's range (`NEAR 1-3M`). Each distance uses the middle of that device's last 5 readings, so one odd reading can't throw it, and a device that says how strongly it transmits is placed a little closer if it's a quiet one and a little further if it's a loud one. A ping travels out from the POOM and lights each one as it passes. It shows how far, not which way: one antenna can't tell direction. | - |
 | `SIGNALS` | Live Bluetooth devices, Wi-Fi packets per second (2.4 + 5 GHz) and Zigbee packets per second, with an arrow on the radio listening right now. | - |
 | `WI-FI FIELD` | Locks onto the strongest Wi-Fi signal and watches its channel state information (CSI) for the bending caused by something moving through the room. A on its card starts calibrating; keep everything still. Needs one Wi-Fi network nearby; with none it says NO WI-FI HERE and the other tools carry on. | RECALIBRATE / RETRY |
-| `RF SWEEP` | Raw radio energy on the 16 Zigbee channels (11-26, 2405-2480 MHz), measured by the Zigbee radio's energy detect, so it sees anything in the 2.4 GHz band: Wi-Fi, Bluetooth, microwaves, baby monitors. A bar per channel, a dotted tick at the calibrated room's level, a falling peak line, and the loudest channel's number. A jump of 10 dB over the room is a `SPIKE`, logged as `RFSP`. Takes the radio to itself while open. | - |
+| `RF SWEEP` | Raw radio energy on the 16 Zigbee channels (11-26, 2405-2480 MHz), measured by the Zigbee radio's energy detect, so it sees anything in the 2.4 GHz band: Wi-Fi, Bluetooth, microwaves, baby monitors. A bar per channel, a dotted tick at the calibrated room's level, a falling peak line, and the loudest channel's number. A jump of 10 dB over the room is a `SPIKE`, logged as `RFSP`. Each channel is listened to for 384 microseconds a pass, enough to catch short bursts. Takes the radio to itself while open. | - |
 | `SET CLOCK` | The POOM has no clock battery, so it only knows the time of day if it was set since it was switched on. Set it here and every evidence entry shows the real time (on screen as 21:14; in the saved files as 9:14:05 PM plus the time since it started), so you can match the files to your camera footage. If another POOM tool already set the clock, PolterPoom uses it automatically. Without it, entries show the time since PolterPoom opened. | DONE; UP / DOWN change it, LEFT / RIGHT pick the hour or the minutes |
-| `MOTION TRAP` | A seismograph of every shake and vibration. Arm the trap, set POOM down, and it alarms and logs the moment it is moved or feels a vibration. | ARM / DISARM (3 s to let go after arming) |
+| `MOTION TRAP` | A seismograph of every shake and vibration. Every reading the motion chip takes is checked (about 104 a second), so a quick bump between screen updates still counts, here and in a hunt. Arm the trap, set POOM down, and it alarms and logs the moment it is moved or feels a vibration. | ARM / DISARM (3 s to let go after arming) |
 | `EVIDENCE` | Everything logged since PolterPoom opened: RF meter peaks, radio energy spikes, spirit-box words, new signals, field disturbances, cold spots, knocks, tremors, trap trips and your marks. UP / DOWN scroll. | Nothing: every entry saves itself to `polterpoom/case_N.txt` as it happens, with its time. |
 
 **LEDs:** how many light and how bright = how strong; the colour = which sense (see The lights).
@@ -395,7 +396,8 @@ air. It lags behind the room and warms up from the radios and from your hand. So
 - **Only judges while the POOM lies still.** Once it's picked up, tilted or carried, temperature
   pauses (`HELD`) until it has lain still for 2 minutes again.
 - **Alarms on a quick change, not slow drift:** 2 C colder or warmer than it was a minute
-  earlier. Gear like the REM-Pod and Mel-Meter alarm at about 5 F (2.8 C).
+  earlier. The chip's own slow warm-up or cool-down (the trend over the minutes before that) is
+  taken out first, so the POOM warming itself doesn't read as a change. Gear like the REM-Pod and Mel-Meter alarm at about 5 F (2.8 C).
 
 **How it alarms.**
 
@@ -521,8 +523,8 @@ rate only when one rhythm holds more than 35% of all the variation in two checks
 
 POLTERPOOM is entertainment. It does not detect anything paranormal:
 
-- **Presences** are Bluetooth LE devices advertising nearby. Signal strength decides how close
-  they look.
+- **Presences** are Bluetooth LE devices advertising nearby. Signal strength (and the transmit
+  power a device advertises, when it does) decides how close they look.
 - **Signals** are Wi-Fi and Zigbee packets: bursts above the swept room's level count as
   unexplained.
 - **The Wi-Fi field** is the POOM firmware's experimental CSI motion estimate: RF change
