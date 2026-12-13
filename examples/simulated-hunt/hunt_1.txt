@@ -1,0 +1,31 @@
+POLTERPOOM HUNT 1
+Written live while the POOM watched on its own. The report is at the end.
+Started  9:05 PM  (2026-12-13)
+The first 3 and a half minutes learn the empty room.
+
+CLOCK        INTO HUNT TYPE  READING
+ 9:41:30 PM  +0:36:00  TEMP  COLD -2.6C
+10:06:30 PM  +1:01:00  MARK  YOU MARKED
+10:07:30 PM  +1:02:00  KNCK  KNOCK x3
+10:08:00 PM  +1:02:30  !!!   91%
+10:08:30 PM  +1:03:00  ANSR  SOMETHING
+10:25:30 PM  +1:20:00  HUMN  HUMAN LIKELY
+10:25:30 PM  +1:20:00  FIELD WALKING
+
+REPORT
+PRESENCE DETECTED
+Encounter strength 44/100 (MODERATE)
+  peak presence 32/35, senses fired 8/20 (2 of 5), agreement 0/15,
+  magnitude 1/15, persistence 0/10, answers 3/5
+Biggest temp change +0.0 C, biggest radio spike 0 dB, field calm
+Watched         2:14:09
+Peak presence   91% at 10:08 PM
+Alarms          1
+Senses agreed   0 time(s)
+Answers         1
+Radio 0   Temp 1   Moved 0   Field 0   Knocks 1
+Human likely    1 time(s) (a phone or watch arriving, walking, footsteps or breathing
+                together: left out of the score)
+
+The graph of the whole hunt: hunt_1.png (a picture: opens on any phone or computer).
+Every reading, every 5 seconds: hunt_1.csv (opens in Excel or Numbers).

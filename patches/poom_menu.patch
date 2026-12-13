@@ -1,0 +1,39 @@
+diff --git a/applications/poom_menu/src/poom_menu.c b/applications/poom_menu/src/poom_menu.c
+index a63303d..44f25bd 100644
+--- a/applications/poom_menu/src/poom_menu.c
++++ b/applications/poom_menu/src/poom_menu.c
+@@ -49,6 +49,7 @@
+ #include "menu_i2c_scan.h"
+ #include "menu_ir_universal.h"
+ #include "menu_imu_monitor.h"
++#include "menu_polterpoom.h"
+ #include "menu_ws2812_color.h"
+ #include "menu_lua.h"
+ #include "menu_karma.h"
+@@ -1134,6 +1135,18 @@ static void action_wardrive_node_(void)
+     menu_wardrive_node_show();
+ }
+ 
++/**
++ * @brief Internal helper for `action_polterpoom`.
++ *
++ * @return void
++ */
++static void action_polterpoom_(void)
++{
++    detach_menu_();
++    vTaskDelay(pdMS_TO_TICKS(180U));
++    menu_polterpoom_show();
++}
++
+ /**
+  * @brief Internal helper for `action_imu_monitor`.
+  *
+@@ -1291,6 +1304,7 @@ static const poom_menu_item_t s_apps_beast[] = {
+ 
+ static const poom_menu_item_t s_apps_zen[] = {
+     {"MIDI", action_midi_},
++    {"POLTERPOOM", action_polterpoom_},
+ //    {"HARMONY", action_midi_harmony_},
+ //    {"TONE", action_tone_},
+     {"CONTROL", action_control_music_},
