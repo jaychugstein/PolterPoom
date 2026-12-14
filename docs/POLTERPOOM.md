@@ -14,6 +14,9 @@ between their pages, and on the clock, to pick the hour or the minutes.
 
 PolterPoom is built to sit at 0 and do nothing until something unexplained happens:
 
+- **Nothing goes off while you're setting up.** Outside a hunt, it never sounds an alarm while the
+  menu is showing or in the first 20 seconds after you open a tool. A hunt's countdown and its
+  learning time never go into its results.
 - **It learns the room before anything counts, when you say so.** A tool that needs it says so
   when you open it, and A starts its calibration. `CALIBRATE` on the list does the full version:
   for three full minutes (a countdown shows on screen) it listens to Bluetooth,
@@ -36,6 +39,13 @@ PolterPoom is built to sit at 0 and do nothing until something unexplained happe
   within 8 seconds: a temperature change, the POOM being moved, or a knock.
   Radio is still logged, shown on the meters and drawn on the graph either way.
 - **Steady sources fade into the room** over time; sudden bursts do not.
+- **Steady radios versus bursty radios.** Most gear sends on a steady beat, and PolterPoom times
+  each Bluetooth device's beat. A steady device whose signal suddenly jumps means something passed
+  between it and the POOM, and that counts fully. A device bursting back after a silence is the
+  gear waking up, and doesn't count. One that never keeps a beat counts for half. On Wi-Fi and
+  Zigbee, a channel that keeps bursting (a smart plug checking in, a camera uploading) has its
+  line raised a little with each burst, so its usual bursts stop counting and only an unusual one
+  does.
 - Until calibration finishes, the meters read 0. Moving POOM in your hand never moves the RF
   meter (movement only counts during a hunt or with the motion trap armed). The spirit box
   only "speaks" on traffic above a channel's learned level. Nothing random ever happens: every
@@ -141,9 +151,17 @@ they're logged but don't push the engine), because phones and smart gear make ra
 The Wi-Fi field counts as radio here: it's read by the same Wi-Fi radio, so traffic from the
 other Wi-Fi gear in the house moves it too.
 
+It asks one of 36 questions every 40 to 90 seconds, never the same one twice in a row.
 Anything happening while one of its questions is on screen ("KNOCK IF YOU'RE HERE") is taken as
 an answer: a knock or the POOM moving always counts; a radio burst counts only with a physical
 clue beside it.
+
+**Questions are checked against silence.** For every question, the hunt also keeps one quiet
+window: 8 seconds at an unannounced time between questions, with nothing asked. Whatever happens
+then is what the room does anyway. If the quiet windows "answer" as often as the questions do,
+answers count for less in the presence engine, and in the encounter score only answers beyond
+that rate count. The report shows both (`Answers 2 of 9 questions, against 0 of 9 quiet windows`)
+and the summary screen shows `ANSWERED 2 OF 9`.
 
 At 85% it sets off the alarm: a rising siren at full volume, the lights flashing (the only time
 they ever flash) between turns of a red comet, and `PRESENCE DETECTED` with the strongest clue.
@@ -171,15 +189,18 @@ sense on its own rarely sets off the alarm; two agreeing often does.
 1. Choose **START HUNT**, press A, set the POOM down and walk away. Indoors, close the door behind you, and
    if you can, go to another floor or at least 10 m (30 ft) away. You have 15 seconds. Stay away
    for the first 3 and a half minutes while it learns the empty room: if you're there, it learns you as normal.
-   Before the countdown it looks for a Wi-Fi signal to watch (with none around, it carries on without one); the lights drain away and blink
-   once a second, and it beeps each second for the last 10.
+   Before the countdown it looks for a Wi-Fi signal to watch, and picks a phone hotspot first if
+   one is close (see Indoors and outdoors). With none around it carries on without one, and looks
+   again every 3 minutes once it's watching. Then the lights drain away and blink once a second,
+   and it beeps each second for the last 10.
 2. For about the first 3 and a half minutes it learns the empty room (a countdown shows on screen),
    then it watches with every sense. While it's learning, nothing it hears counts: no evidence
    is logged, the meter stays at rest and the alarm can't go off. The same goes for the
    countdown and for CALIBRATE.
 3. While it watches, one dim green light shows it's on. Every detection makes its own short
-   sound and lights up in that sense's colour: radio = two high blips, temperature = a falling
-   pair, moved = a low double thud, field = a wobble, knock = a soft tock. When it's sure
+   sound and its own light pattern in that sense's colour (see The lights): radio = two high
+   blips, temperature = a falling pair, moved = a low double thud, field = a wobble, knock = a soft
+   tock. When it's sure
    something is there, the full alarm goes off (siren, all lights).
 4. If you're in the room and see or hear something, press UP or DOWN (**MARK**) on the hunt, WI-FI
    FIELD or MOTION TRAP screen. It's logged with the time, glows yellow and is drawn on the graph,
@@ -188,10 +209,17 @@ sense on its own rarely sets off the alarm; two agreeing often does.
    The hunt's files are finished and its results open straight away. Every hunt is kept:
    nothing on the POOM can delete one, so a wrong button press can't lose a hunt.
 6. The **RESULTS** have three pages; LEFT / RIGHT flip between them (the header shows 1/3, 2/3, 3/3):
-   - **SUMMARY**: the verdict, the strength, the peak presence and when, the alarms, how often the
-     senses agreed, the answers, how long it watched and the file name;
-   - **GRAPH**: the whole hunt as six seismograph traces (presence, temperature, radio, POOM moved,
-     Wi-Fi field, knocks), the alarms as solid lines and your marks dotted, when it ran in the header;
+   - **SUMMARY**: in plain words, top to bottom: the verdict (like PRESENCE DETECTED), the
+     strength out of 100 with a word and a bar, the peak presence and when it happened, how many
+     alarms went off, how many of the 5 senses fired (`SENSES 3 OF 5`), how many questions were
+     answered (`ANSWERED 2 OF 9`), how long the hunt lasted, and the file it's saved in;
+   - **GRAPH**: the whole hunt on one screen, when it ran in the header. Presence (PRES) is a filled
+     shape across the top with its peak under the name and a dotted line at 50%: an alarm is
+     wherever the shape rises past that line. Under it, one thin row for each sense that caught
+     something (TEMP, RADIO, MOVED, FIELD, KNOCK), with a solid block wherever it did; senses that
+     caught nothing get no row and are named on a `NOTHING ON` line instead. Your marks are little
+     triangles under the time line, which has a tick every 10 minutes (every 30 for a hunt over
+     1.5 hours);
    - **EVENTS**: everything it logged, with times (UP / DOWN scroll).
    A (DONE) goes back to the list. **LAST RESULTS** in the list opens them again any time.
 
@@ -202,7 +230,8 @@ a person does. PolterPoom watches for:
 
 - a phone or watch that wasn't in the room at calibration turning up (someone carried it in);
 - the Wi-Fi field showing someone walking;
-- footstep tremors through the floor;
+- footsteps through the floor: four evenly spaced thuds about a step apart (0.33 to 0.85 seconds),
+  logged as `STEP FOOTSTEPS` (see Footsteps and steady hums);
 - a breathing rhythm in the Wi-Fi field.
 
 One sign alone proves nothing. A new phone plus any other sign, walking plus footsteps, or
@@ -211,7 +240,8 @@ breathing plus footsteps, and it logs `HUMAN LIKELY`. For 30 seconds after the l
 - what's picked up is still logged, but left out of the presence engine, the alarm and the
   encounter score (real investigators rule people out, they don't count them);
 - the watch screen shows `HUMAN LIKELY`;
-- both graphs show that stretch with diagonal stripes, so you can see what to set aside.
+- the graph on the POOM shows that stretch as a light checker and `hunt_N.png` with diagonal
+  stripes, so you can see what to set aside.
 
 It can also be a pet. The report and `hunt_N.txt` say how many times it happened.
 
@@ -220,6 +250,12 @@ It can also be a pet. The report and `hunt_N.txt` say how many times it happened
 The SD card is started as soon as PolterPoom opens, before the radios, and stays ready. If a
 hunt can't be saved (no card, or the card won't start), the watch screen says `NOT SAVING: NO SD`
 and the report says `NOT SAVED`.
+
+**If the card fills up or comes out mid-hunt,** PolterPoom notices on the very next write. The
+watch screen says `NOT SAVING: SD FULL` or `NOT SAVING: SD OUT`, the last light blinks amber, and
+EVIDENCE logs `SD FULL` or `SD OUT`. Every 15 seconds it tries to bring a pulled card back. When
+writes work again it logs `SAVING AGAIN` and carries on in the same files. The report then says
+`PART SAVED`, and `hunt_N.txt` notes that some lines are missing.
 
 
 Each hunt writes three files to `polterpoom/` on the SD card, all named after the hunt number:
@@ -273,8 +309,9 @@ After 2 minutes without a button press the screen rests: it goes dark and Poom d
 about with the time watched (asleep when quiet, listening, or wide-eyed). The lights and sounds
 carry on. The first button press only wakes the screen; an alarm wakes it by itself.
 
-Now and then a question appears with its own three-note call; anything picked up in the next
-8 seconds is logged as its answer.
+Now and then a question appears with its own three-note call, and a thin violet bar on the
+lights shrinks over its 8 seconds; anything picked up then is logged as its answer. Each question
+gets a matching quiet window (see The presence engine and the alarm).
 
 ### Encounter strength
 
@@ -288,7 +325,7 @@ different things, so one event isn't counted twice:
 | Agreement | 15 | times 2 senses fired together; 3 or more together count double |
 | Magnitude | 15 | the two biggest of: temperature swing, radio spike, knocks, field movement |
 | Persistence | 10 | how long presence stayed at 50% or more (5 minutes = full) |
-| Answers | 5 | responses straight after a question |
+| Answers | 5 | responses straight after a question, beyond what the quiet windows got anyway |
 
 FAINT 1 to 24, MODERATE 25 to 49, STRONG 50 to 74, INTENSE 75 and up. The verdict is PRESENCE
 DETECTED at 50 or more (or if the alarm went off), POSSIBLE PRESENCE at 25 to 49, FAINT ACTIVITY
@@ -340,13 +377,28 @@ The first time you open each one, a short how-to card explains it (A = GOT IT).
 | `SPIRIT BOX` | POOM's own Wi-Fi radio is the receiver (no add-on needed). The frequency scrolls as it sweeps every 2.4 and 5 GHz channel, with a click per step; when a transmission breaks through you hear a voice fragment (higher for a bigger burst) and see a letter, and the letters spell the word (see below). Nothing is picked at random. While a word shows, the top right says how often noise would do as well (`1 IN 24K`). UP / DOWN: sweep speed, 50-350 ms a step (the P-SB7's speeds), starting at 100 ms. | REVERSE, MUTE, PLAY in turn |
 | `DISTANCE` | A range scope. Each unexplained Bluetooth presence sits on its own lane at its estimated distance (1 m, 3 m and 10 m marked), with a line through it showing the range it's most likely in; the top right shows the nearest one's range (`NEAR 1-3M`). Each distance uses the middle of that device's last 5 readings, so one odd reading can't throw it, and a device that says how strongly it transmits is placed a little closer if it's a quiet one and a little further if it's a loud one. A ping travels out from the POOM and lights each one as it passes. It shows how far, not which way: one antenna can't tell direction. | - |
 | `SIGNALS` | Live Bluetooth devices, Wi-Fi packets per second (2.4 + 5 GHz) and Zigbee packets per second, with an arrow on the radio listening right now. | - |
-| `WI-FI FIELD` | Locks onto the strongest Wi-Fi signal and watches its channel state information (CSI) for the bending caused by something moving through the room. A on its card starts calibrating; keep everything still. Needs one Wi-Fi network nearby; with none it says NO WI-FI HERE and the other tools carry on. | RECALIBRATE / RETRY |
+| `WI-FI FIELD` | Locks onto the strongest Wi-Fi signal and watches its channel state information (CSI) for the bending caused by something moving through the room. A on its card starts calibrating; keep everything still. Needs one Wi-Fi network nearby, or a phone hotspot 2 to 4 m away (picked first when it's close); with none it says NO WI-FI HERE and the other tools carry on. | RECALIBRATE / RETRY |
 | `RF SWEEP` | Raw radio energy on the 16 Zigbee channels (11-26, 2405-2480 MHz), measured by the Zigbee radio's energy detect, so it sees anything in the 2.4 GHz band: Wi-Fi, Bluetooth, microwaves, baby monitors. A bar per channel, a dotted tick at the calibrated room's level, a falling peak line, and the loudest channel's number. A jump of 10 dB over the room is a `SPIKE`, logged as `RFSP`. Each channel is listened to for 384 microseconds a pass, enough to catch short bursts. Takes the radio to itself while open. | - |
 | `SET CLOCK` | The POOM has no clock battery, so it only knows the time of day if it was set since it was switched on. Set it here and every evidence entry shows the real time (on screen as 21:14; in the saved files as 9:14:05 PM plus the time since it started), so you can match the files to your camera footage. If another POOM tool already set the clock, PolterPoom uses it automatically. Without it, entries show the time since PolterPoom opened. | DONE; UP / DOWN change it, LEFT / RIGHT pick the hour or the minutes |
-| `MOTION TRAP` | A seismograph of every shake and vibration. Every reading the motion chip takes is checked (about 104 a second), so a quick bump between screen updates still counts, here and in a hunt. Arm the trap, set POOM down, and it alarms and logs the moment it is moved or feels a vibration. | ARM / DISARM (3 s to let go after arming) |
-| `EVIDENCE` | Everything logged since PolterPoom opened: RF meter peaks, radio energy spikes, spirit-box words, new signals, field disturbances, cold spots, knocks, tremors, trap trips and your marks. UP / DOWN scroll. | Nothing: every entry saves itself to `polterpoom/case_N.txt` as it happens, with its time. |
+| `MOTION TRAP` | A seismograph of every shake and vibration. Every reading the motion chip takes is checked (208 a second), so a quick bump between screen updates still counts, here and in a hunt. A steady hum (a fan, a fridge) is learned and left out. The gyroscope adds up every turn, so a turn of 5 degrees counts even when it's slow or POOM is turned flat on the table (which shaking alone can't feel). Arm the trap, set POOM down, and it alarms and logs the moment it is moved, turned or feels a vibration: `TRIPPED` for a shake, `TURNED` or `TILTED` for a slow turn. The lights flash orange once and stay orange until you disarm. With no motion chip it says `NO MOTION CHIP` and won't arm (a low beep), since it couldn't feel anything. | ARM / DISARM (3 s to let go after arming) |
+| `EVIDENCE` | Everything logged since PolterPoom opened: RF meter peaks, radio energy spikes, spirit-box words, new signals, field disturbances, cold spots, knocks, footsteps, tremors, trap trips, turns, notes (like `FIELD: PHONE` or `SAVING AGAIN`) and your marks. UP / DOWN scroll. | Nothing: every entry saves itself to `polterpoom/case_N.txt` as it happens, with its time. |
 
 **LEDs:** how many light and how bright = how strong; the colour = which sense (see The lights).
+
+## When something stops working
+
+PolterPoom never fails quietly. It says what stopped and keeps hunting with what still works.
+During a hunt, the last light blinks amber twice every 5 seconds while something needs you.
+
+| You see | What it means |
+| --- | --- |
+| `NOT SAVING: NO SD` | no card, or it won't start. The hunt still runs |
+| `NOT SAVING: SD FULL` / `SD OUT` | the card filled up or came out. It tries a pulled card again every 15 seconds and logs `SAVING AGAIN` when it works |
+| `NO MOTION CHIP` | the motion chip didn't answer when PolterPoom opened. Knocks, movement, footsteps and temperature can't count, and MOTION TRAP won't arm. Turn the POOM off and on |
+| `MOTION GONE`, later `MOTION BACK` | the chip stopped answering mid-hunt (nothing new for 2 seconds). Its readings stop counting, an armed trap disarms, and it's retried every 5 seconds |
+| `BLUETOOTH FAILED`, `WI-FI FAILED`, `ZIGBEE FAILED`, `WI-FI FIELD FAILED`, `SWEEP FAILED` | a radio wouldn't start during a hunt. It flashes for 4 seconds and is logged (at most once a minute each), so a quiet result isn't mistaken for a quiet room |
+| `NO WI-FI HERE` | nothing to read the field from: carry on without it, or use a phone hotspot if you want it |
+| `FIELD RELEARN` | the POOM was moved while it learned the field, so it learned it again |
 
 ## POOM never detects itself
 
@@ -354,6 +406,8 @@ The first time you open each one, a short how-to card explains it (A = GOT IT).
   quarter second after, the motion chip (knocks, shake) isn't listened to.
 - **Its own radio:** it listens without transmitting while it scans, and the radios take turns,
   so it never hears itself as a new signal.
+- **Its own warmth:** the radios and the lights warm the chip the thermometer is in, so
+  temperature isn't judged straight after either (see Temperature alarm).
 - **While it's learning** (CALIBRATE, the hunt countdown and the hunt's learning time) nothing
   counts at all.
 
@@ -369,14 +423,22 @@ no phones and hardly any radio around. It works best indoors, where there's more
 - **Calibrating works anywhere.** It learns whatever is there, even nothing, so anything new
   that turns up afterwards (someone's phone walking past) stands out clearly.
 - **WI-FI FIELD needs a Wi-Fi network nearby.** It listens twice; with none around it says
-  **NO WI-FI HERE** and the other tools carry on. If the Wi-Fi radio itself won't start (not
+  **NO WI-FI HERE**, says the other tools still work, and mentions a phone hotspot as an option.
+- **A phone hotspot is optional.** You never need one. If you're somewhere with no Wi-Fi and
+  want the Wi-Fi field too, turn on Personal Hotspot (iPhone) or Mobile hotspot (Android); nothing needs to connect to it.
+  Put the phone 2 to 4 m (6 to 12 ft) from the POOM on something that won't move: the space
+  between them is what's watched. PolterPoom recognises a hotspot (its name, or the made-up
+  address phones use) and picks it first when it's close. The hunt screen shows `FIELD: PHONE`
+  and the hunt's file notes it. If the Wi-Fi radio itself won't start (not
   enough free memory), it says **WI-FI WOULDN'T START** with the free memory, and A tries again.
 - **The spirit box doesn't need Wi-Fi nearby;** it listens on every channel either way. If its
   radio won't start after about 5 seconds of trying, it says **THE RADIO WOULDN'T START** with
   the error code, the free memory now and the free memory when PolterPoom opened, and A tries
   again. B always goes back. If you see this, the two numbers say where the memory went.
 - **A hunt with no Wi-Fi** skips the Wi-Fi field and lets the radios take turns instead. It
-  leans on motion, knocks and temperature, which work the same everywhere.
+  leans on motion, knocks, footsteps and temperature, which work the same everywhere. Every
+  3 minutes it listens for Wi-Fi again (about 3 seconds, with the motion chip still watching), so
+  a hotspot turned on later, or Wi-Fi that comes back, becomes the field (`WI-FI FOUND`).
 
 ## Radios
 
@@ -395,6 +457,10 @@ air. It lags behind the room and warms up from the radios and from your hand. So
   asks for the same). The RF METER shows `WARM 8M` meanwhile.
 - **Only judges while the POOM lies still.** Once it's picked up, tilted or carried, temperature
   pauses (`HELD`) until it has lain still for 2 minutes again.
+- **Doesn't judge while the POOM warms itself.** The radios sending, and the lights at full,
+  warm the chip. So during a hunt's radio round, for 30 seconds after the radios change over, and
+  for 20 seconds after an alarm's lights, temperature isn't read; the minute it compares then
+  spans the gap.
 - **Alarms on a quick change, not slow drift:** 2 C colder or warmer than it was a minute
   earlier. The chip's own slow warm-up or cool-down (the trend over the minutes before that) is
   taken out first, so the POOM warming itself doesn't read as a change. Gear like the REM-Pod and Mel-Meter alarm at about 5 F (2.8 C).
@@ -435,8 +501,37 @@ The motion chip has its own tap detector. With the POOM lying on a table or floo
 surface are felt and counted, grouped as `KNOCK x3` when they come within 1.5 seconds of each
 other. Each one plays a soft tock and glows violet. A knock right after a question (`KNOCK IF
 YOU'RE HERE`) is logged as its answer. Taps within a second of a button press are ignored (that's
-your finger), and nothing counts until the POOM has lain still for 5 seconds. The total shows on
-`MOTION TRAP`.
+your finger), and nothing counts until the POOM has lain still for 5 seconds. If the gyroscope
+felt the POOM itself rock with the taps, something hit the POOM rather than knocking through the
+table or floor, so it's logged as `BUMP BUMPED` instead. The total shows on `MOTION TRAP`.
+
+## Footsteps and steady hums
+
+The motion chip keeps 208 readings a second in its own memory, and PolterPoom reads every one.
+From them it builds a vibration fingerprint of the floor:
+
+- **Footsteps** come as separate thuds, evenly spaced about a step apart. Four thuds in a row,
+  each 0.33 to 0.85 seconds after the last, with the longest gap no more than 40% longer than
+  the shortest, are logged as `STEP FOOTSTEPS`, with pink stepping lights. Footsteps are a sign of
+  a living person: they feed HUMAN LIKELY and never the presence score. They aren't looked for
+  while the trap is armed, in the first seconds after the POOM is handled, or straight after a
+  knock.
+- **A steady hum** (a fan, a fridge, a washing machine, a road) is slow to come and go. When the
+  average shake over about 10 seconds sits well above the usual level, PolterPoom raises its line
+  for movement and tremors to 2.5 times the hum, so the hum can't set off the trap or a hunt, and
+  notes `STEADY HUM` (at most once a minute).
+
+## Turns (the gyroscope)
+
+The motion chip has a gyroscope as well as its accelerometer. PolterPoom adds up every turn it
+measures, so it notices a slow turn, and a turn flat on the table, which the accelerometer can't
+feel. Every gyroscope reads slightly off zero while still; PolterPoom learns that from the first
+half second the POOM lies dead still and takes it off every reading after.
+
+The gyroscope now reads 208 times a second too. When the POOM has lain still for 5 seconds and turns 5 degrees or more with no button pressed,
+`EVIDENCE` logs a `TURN` entry: `TURNED 12` (turned flat, in degrees; `SPUN 180` for a big
+turn), `TILTED 7` (tipped a little), or `PICKED UP` (tipped or shaken as well). In a hunt, a
+turn counts as the POOM being moved.
 
 ## The lights
 
@@ -459,9 +554,28 @@ the colour graph picture.
 | Yellow | your MARK |
 
 **Flashing means a definite presence.** The lights flash only for the presence alarm, about
-twice a second (under the 3-a-second safety line for flashing lights). The one other time they
-blink is a countdown: once a second, the whole way down. Everything else fades, breathes or
-moves.
+twice a second (under the 3-a-second safety line for flashing lights). Otherwise they blink only
+for a countdown (once a second, the whole way down), when the MOTION TRAP trips (one full orange
+flash), and when something needs you during a hunt (the last light, amber, twice every 5
+seconds). Everything else fades, breathes or moves.
+
+**Every kind of detection has its own pattern,** about a second long, drawn over whatever the
+lights are showing, so you can tell what happened from across the room:
+
+| Pattern | Means |
+| --- | --- |
+| One violet pop in the middle three lights | a knock (one pop per knock felt) |
+| Three violet pulses | something answered a question |
+| Pink steps: left, right, left | footsteps through the floor |
+| Orange shaking side to side, twice | the POOM was bumped, picked up, or felt a jolt |
+| A white dot sweeping end to end | the POOM was turned (back the other way for a tilt) |
+| A pale wave rolling end to end | the Wi-Fi field moved, or a breathing rhythm was found |
+| Two cyan blips racing in from the ends | a new radio signal or a radio energy spike |
+| Blue creeping in from the ends | a cold spot |
+| Red pushing out from the middle | a hot spot |
+| A yellow ring running out from the middle | your MARK |
+
+While HUMAN LIKELY is showing, detections are logged without a light pattern.
 
 **Every countdown sounds the same way:** the hunt's 15 seconds, the motion trap's 3 seconds to
 let go, CALIBRATE and a tool's one-minute calibration, and a hunt's learning time. The lights
@@ -474,13 +588,18 @@ What the lights do, screen by screen:
 | --- | --- |
 | Setting the clock | a soft glow moves round like a clock hand: violet for the hour, cyan for the minutes |
 | Calibrating | a cyan scanner glides end to end, listening |
+| Looking for Wi-Fi before a hunt | a cyan dot glides end to end; with no Wi-Fi found, a slow amber breath while it waits for you to leave |
+| A hunt learning the room | a white glow grows out from the middle as it learns |
 | The list | the tool you're on breathes in its own colour (START HUNT green, SPIRIT BOX violet, MOTION TRAP orange, LAST RESULTS orange, RF METER and DISTANCE amber, SIGNALS, RF SWEEP and CALIBRATE cyan, WI-FI FIELD white, EVIDENCE yellow, SET CLOCK pale blue) |
 | The countdown | the lights drain away, sliding from green to red, blinking once a second |
 | Any other countdown | whatever the lights show blinks once a second until it ends |
 | Hunting, quiet | a slow heartbeat in the middle, so you can see it's working |
+| A question is up | a thin violet bar shrinks to the middle over its 8 seconds |
+| Something needs you | the last light blinks amber twice every 5 seconds: not saving, no motion chip, or a radio just failed |
 | Something picked up | the meter fills smoothly in that sense's colour (the top light fades in between steps) |
-| A detection, a knock, your MARK | a ripple of its colour runs out from the middle |
+| A detection, a knock, your MARK | its own pattern (see the table above) |
 | Cold or hot spot alarm | the blue (or red) creeps along the lights in a slow wave |
+| MOTION TRAP tripped | one full orange flash, then it stays lit orange until you disarm |
 | Definite presence | flashing, between turns of a red comet with a white-hot head |
 | SPIRIT BOX | a violet light rides the sweep and flares when a voice breaks through |
 | RF SWEEP | a mini spectrum of the 16 channels, white-hot at a spike |
@@ -506,8 +625,20 @@ were trained on a different ESP32 and need several boards plus a computer).
   most of the last 10 seconds). Each goes in the evidence log.
 - **Thud:** a sharp burst and then 8 seconds of dead stillness (RuView calls this a fall alert).
   It's logged as THUD+STILL and pushes the presence engine hard.
-- **Picking the Wi-Fi:** it watches the strongest Wi-Fi nearby. If that gives a weak picture for
-  20 seconds, it moves to the next strongest, up to the top three.
+- **Picking the Wi-Fi:** it watches the best Wi-Fi nearby: a close phone hotspot first, then the
+  strongest, with 5 GHz a little ahead (more detail in each reading). If that gives a weak picture
+  for 20 seconds, it moves to the next best, up to the top three. If it goes quiet (switched off,
+  or the phone carried away), it listens for Wi-Fi again.
+- **When the field counts:** a change only counts toward the presence engine when two of its
+  three readings (the signal's strength, shape and timing) agree, the change lasts 2 seconds (so
+  one-off blips don't count, after RuSense), and it isn't within 3 seconds of the last change it
+  counted, so one movement counts once. It's weighed by how clean the picture is: a weak, gappy
+  signal counts for less.
+- **Moved while it learns:** if the POOM is picked up or moved while the field is being learned,
+  it learns it again once the POOM has been still for 3 seconds (`FIELD RELEARN`), so your hand
+  isn't part of "the empty room".
+- **Breathing** uses the signal's strength and timing together, which is steadier than strength
+  alone.
 
 What it can't do: body shapes, heart rate or seeing through walls. Those need RuView's
 multi-board setup.

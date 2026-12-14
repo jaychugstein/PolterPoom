@@ -27,9 +27,10 @@ No code was copied from these. Their ideas were worked out again from scratch fo
 | Idea | From | Where it shows up |
 | --- | --- | --- |
 | Reading presence, activity (still, shifting, walking), a "thud then stillness" alert and a breathing rhythm out of Wi-Fi channel state information | [RuView / RuvSense](https://github.com/ruvnet/RuView) by ruvnet (MIT) | WI-FI FIELD, the presence engine, HUMAN LIKELY |
+| Holding a Wi-Fi field change for 2 seconds before it counts, so one-off blips don't | RuSense by Pierre Gode, built on RuView | WI-FI FIELD, the presence engine |
 | The Goertzel algorithm, for finding one rhythm in a signal | Gerald Goertzel, 1958 | breathing detection |
 | PNG pictures, written from the published specifications: [PNG](https://www.w3.org/TR/png/) (W3C / ISO 15948), zlib and deflate ([RFC 1950](https://www.rfc-editor.org/rfc/rfc1950) and [RFC 1951](https://www.rfc-editor.org/rfc/rfc1951)), CRC-32 and Adler-32 | W3C, IETF | `hunt_N.png` |
-| Tap detection and the temperature sensor in the [LSM6DS3TR-C](https://www.st.com/en/mems-and-sensors/lsm6ds3tr-c.html) motion chip, from its datasheet | STMicroelectronics | knocks, cold and hot spots |
+| Tap detection, the reading memory (FIFO), the filters and the temperature sensor in the [LSM6DS3TR-C](https://www.st.com/en/mems-and-sensors/lsm6ds3tr-c.html) motion chip, from its datasheet | STMicroelectronics | knocks, footsteps, steady hums, cold and hot spots |
 | Edit distance (Levenshtein, 1965), for reading the nearest word | Vladimir Levenshtein | the spirit box's "?" words |
 | Sweep speeds (50 to 350 ms a step), temperature alert levels, walking away while the device watches, flagging a moment, graphing logger output | common ghost-hunting practice and the published specs of the gear named below | the hunt, the spirit box, the temperature alarm, MARK, the results |
 
