@@ -5,11 +5,7 @@ Set the POOM down, walk away, and it watches the room on its own with every sens
 the senses agree that something is there, it sounds the alarm. Every hunt is saved to the SD card
 as a report, a spreadsheet and a colour graph you can open on any phone or computer.
 
-<div align="center">
-
 ![PolterPoom on a POOM, mid-alarm](screenshots/polterpoom-alarm-photo.gif)
-
-</div>
 
 It's entertainment, built honestly: every reading comes from a real sensor on the POOM, nothing
 on screen or in the lights is ever made up, and the guide explains exactly where each reading
