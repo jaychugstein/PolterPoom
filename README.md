@@ -1,34 +1,20 @@
 # PolterPoom
 
-[![Install on your POOM](https://jaychugstein.github.io/POOM-Apps/images/install.png)](https://jaychugstein.github.io/POOM-Apps/#PolterPoom)
+<p align="center">
+  <img src="screenshots/polter-poom-header-cropped.gif" alt="PolterPoom on a POOM, mid-alarm" width="100%">
+</p>
 
-**A ghost-hunting app for the [POOM](https://github.com/The-POOM/the_poom) handheld.**
-Set the POOM down, walk away, and it watches the room on its own with every sense it has. When
-the senses agree that something is there, it sounds the alarm. Every hunt is saved to the SD card
-as a report, a spreadsheet and a colour graph you can open on any phone or computer.
+<p align="center">
+  <a href="https://jaychugstein.github.io/POOM-Apps/#PolterPoom"><img src="https://jaychugstein.github.io/POOM-Apps/images/install.png" alt="Install on your POOM" width="200"></a>
+</p>
 
-![PolterPoom on a POOM, mid-alarm](screenshots/polter-poom-header-cropped.gif)
+**Put it down in a dark room, walk away, and let it watch. If something is there, it sounds the alarm.**
 
-It's entertainment, built honestly: every reading comes from a real sensor on the POOM, nothing
-on screen or in the lights is ever made up, and the guide explains exactly where each reading
-comes from.
+PolterPoom is a ghost-hunting app for the [POOM](https://github.com/The-POOM/the_poom) handheld. It watches the room on its own with every sense it has, and it only sounds the alarm when those senses agree. Every hunt is saved to the SD card as a report, a spreadsheet and a colour graph you can open on any phone or computer.
 
-**Version 1.0.3.** What's new is in [CHANGELOG.md](CHANGELOG.md).
+It's entertainment, built honestly. Every reading comes from a real sensor on the POOM, nothing on screen or in the lights is ever made up, and the guide explains exactly where each reading comes from.
 
-## Contents
-
-- [The device: what's inside a POOM and what PolterPoom uses it for](#the-device)
-- [Quick start: your first hunt](#quick-start-your-first-hunt)
-- [Every tool on the list](#every-tool-on-the-list)
-- [Buttons](#buttons)
-- [The lights](#the-lights)
-- [Indoors, outdoors and an optional phone hotspot](#indoors-outdoors-and-an-optional-phone-hotspot)
-- [Every hunt is saved](#every-hunt-is-saved)
-- [When something isn't working](#when-something-isnt-working)
-- [Install it on your POOM](#install-it-on-your-poom)
-- [Honest limits](#honest-limits)
-- [Testing](#testing)
-- [Credits and licence](#credits)
+**Version 1.0.3** · [What's new](CHANGELOG.md) · [Your first hunt](#quick-start-your-first-hunt) · [Every tool](#every-tool-on-the-list) · [The lights](#the-lights) · [Saved hunts](#every-hunt-is-saved) · [Fix a problem](#when-something-isnt-working) · [Put it on your POOM](#put-it-on-your-poom)
 
 ## The device
 
@@ -72,7 +58,7 @@ PolterPoom only listens. It never transmits to find things, and it never uses in
 **No Wi-Fi where you are?** It still hunts with its other senses. A phone hotspot is optional,
 see [Indoors, outdoors and an optional phone hotspot](#indoors-outdoors-and-an-optional-phone-hotspot).
 
-<p>
+<p align="center">
 <img src="screenshots/30-how-to-hunt.png" width="32%"> <img src="screenshots/06-hunt-watching.png" width="32%"> <img src="screenshots/08-alarm.png" width="32%">
 <img src="screenshots/09-results-summary.png" width="32%"> <img src="screenshots/10-results-graph.png" width="32%"> <img src="screenshots/21-evidence.png" width="32%">
 </p>
@@ -96,7 +82,7 @@ The list opens in this order. The first time you open each tool, a short card ex
 | **SET CLOCK** | The time of day, so files match your camera footage. | UP / DOWN, LEFT / RIGHT, A. |
 | **CALIBRATE** | Learns the empty room for 3 minutes: every device already there and how busy every channel is. | A starts. Put it down and walk away. |
 
-<p>
+<p align="center">
 <img src="screenshots/03-list.png" width="32%"> <img src="screenshots/20-spirit-box-word.png" width="32%"> <img src="screenshots/17-motion-trap.png" width="32%">
 <img src="screenshots/12-rf-meter.png" width="32%"> <img src="screenshots/13-distance.png" width="32%"> <img src="screenshots/16-wifi-field.png" width="32%">
 </p>
@@ -190,7 +176,7 @@ PolterPoom recognises a phone hotspot and picks it first. The hunt screen and th
 **FIELD: PHONE**. During a hunt with no Wi-Fi, it looks again every 3 minutes, so a hotspot you
 turn on later is picked up by itself (**WI-FI FOUND**).
 
-<p>
+<p align="center">
 <img src="screenshots/27-no-wifi-hotspot.png" width="32%"> <img src="screenshots/26-hunt-phone-field.png" width="32%">
 </p>
 
@@ -205,7 +191,9 @@ In the `polterpoom` folder on the microSD card:
 | `hunt_N.png` | the whole hunt as a colour seismograph | any phone or computer |
 | `case_N.txt` | everything on the EVIDENCE list, outside hunts too | any phone or computer |
 
-![An example hunt graph (simulated)](examples/simulated-hunt/hunt_1.png)
+<p align="center">
+  <img src="examples/simulated-hunt/hunt_1.png" alt="An example hunt graph (simulated)">
+</p>
 
 *The example above comes from a simulated two-hour hunt in the test suite, not a real haunting.
 Its `.txt` and `.csv` are in [`examples/simulated-hunt/`](examples/simulated-hunt).*
@@ -235,13 +223,15 @@ what still works.
 | `NO WI-FI HERE` | no Wi-Fi to read the field from | carry on without the field, or use a phone hotspot if you want it |
 | `FIELD RELEARN` in EVIDENCE | the POOM was moved while it learned the field | nothing; it learned it again once the POOM was still |
 
-<p>
+<p align="center">
 <img src="screenshots/28-hunt-not-saving.png" width="32%"> <img src="screenshots/29-trap-no-motion-chip.png" width="32%">
 </p>
 
-## Install it on your POOM
+## Put it on your POOM
 
-[![Install on your POOM](https://jaychugstein.github.io/POOM-Apps/images/install.png)](https://jaychugstein.github.io/POOM-Apps/#PolterPoom)
+<p align="center">
+  <a href="https://jaychugstein.github.io/POOM-Apps/#PolterPoom"><img src="https://jaychugstein.github.io/POOM-Apps/images/install.png" alt="Install on your POOM" width="200"></a>
+</p>
 
 1. Open **[the install page](https://jaychugstein.github.io/POOM-Apps/#PolterPoom)** in **Chrome or Edge** on a computer.
 2. Switch your POOM off and plug it in, using its right-side port. Hold **A** while you switch it on.
