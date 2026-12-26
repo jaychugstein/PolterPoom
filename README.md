@@ -233,12 +233,18 @@ what still works.
   <a href="https://jaychugstein.github.io/POOM-Apps/#PolterPoom"><img src="https://jaychugstein.github.io/POOM-Apps/images/install.png" alt="Install on your POOM" width="200"></a>
 </p>
 
+**You might already have it.** PolterPoom comes with POOM firmware 1.0.20 and newer: open **THE ZEN**, then **POLTERPOOM**. On older firmware, install it like this:
+
 1. Open **[the install page](https://jaychugstein.github.io/POOM-Apps/#PolterPoom)** in **Chrome or Edge** on a computer.
 2. Switch your POOM off and plug it in, using its right-side port. Hold **A** while you switch it on.
 3. Click **Install** under PolterPoom, and pick **USB JTAG/serial debug unit**.
 4. Switch the POOM off and on. PolterPoom starts.
 
 To open it again later: **THE GAMER**, then **GAME SLOT**, then **PLAY CURRENT GAME**. Your POOM needs firmware 1.0.19 or newer.
+
+**To keep it on your SD card**, click **Put it on my SD card** on the install page instead. It goes in the **JC Collection** folder. Then open **THE GAMER**, **GAME SLOT**, **LOAD NEW BIN**, then **JC Collection**, and pick it.
+
+**Got an SD card reader?** [Download PolterPoom.bin](https://github.com/jaychugstein/POOM-Apps/raw/main/apps/PolterPoom.bin) and copy it into the card's `apps` folder, then open **THE GAMER**, **GAME SLOT**, **LOAD NEW BIN** and pick it.
 
 <details>
 <summary>Build it into the firmware yourself</summary>
